@@ -16,10 +16,10 @@ real forward_search and aborts on a difference.
 
 See rust/vendor/README.md.
 
-diff --git a/oniguruma/src/oniguruma.h b/oniguruma/src/oniguruma.h
+diff --git a/src/oniguruma.h b/src/oniguruma.h
 index 096ba7d..5212420 100644
---- a/oniguruma/src/oniguruma.h
-+++ b/oniguruma/src/oniguruma.h
+--- a/src/oniguruma.h
++++ b/src/oniguruma.h
 @@ -851,6 +851,8 @@ ONIG_EXTERN
  int onig_regset_search P_((OnigRegSet* set, const OnigUChar* str, const OnigUChar* end, const OnigUChar* start, const OnigUChar* range, OnigRegSetLead lead, OnigOptionType option, int* rmatch_pos));
  ONIG_EXTERN
@@ -29,10 +29,10 @@ index 096ba7d..5212420 100644
  
  ONIG_EXTERN
  OnigRegion* onig_region_new P_((void));
-diff --git a/oniguruma/src/regexec.c b/oniguruma/src/regexec.c
+diff --git a/src/regexec.c b/src/regexec.c
 index 6726081..1d4b9d3 100644
---- a/oniguruma/src/regexec.c
-+++ b/oniguruma/src/regexec.c
+--- a/src/regexec.c
++++ b/src/regexec.c
 @@ -62,6 +62,7 @@
  
  

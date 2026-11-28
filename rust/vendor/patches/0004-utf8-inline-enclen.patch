@@ -8,10 +8,10 @@ OnigEncLenUTF8. Every length, and so every match, is unchanged.
 
 See rust/vendor/README.md.
 
-diff --git a/oniguruma/src/regenc.h b/oniguruma/src/regenc.h
+diff --git a/src/regenc.h b/src/regenc.h
 index d0b447d..b92411a 100644
---- a/oniguruma/src/regenc.h
-+++ b/oniguruma/src/regenc.h
+--- a/src/regenc.h
++++ b/src/regenc.h
 @@ -80,7 +80,12 @@ typedef struct {
  #define ASCII_LIMIT            127
  #define NEWLINE_CODE           0x0a
@@ -26,10 +26,10 @@ index d0b447d..b92411a 100644
  
  /* character types bit flag */
  #define BIT_CTYPE_NEWLINE  (1<< ONIGENC_CTYPE_NEWLINE)
-diff --git a/oniguruma/src/utf8.c b/oniguruma/src/utf8.c
+diff --git a/src/utf8.c b/src/utf8.c
 index 1178d09..349dcb5 100644
---- a/oniguruma/src/utf8.c
-+++ b/oniguruma/src/utf8.c
+--- a/src/utf8.c
++++ b/src/utf8.c
 @@ -44,7 +44,8 @@
  #define utf8_islead(c)     ((UChar )((c) & 0xc0) != 0x80)
  #define utf8_istail(c)     ((UChar )((c) & 0xc0) == 0x80)

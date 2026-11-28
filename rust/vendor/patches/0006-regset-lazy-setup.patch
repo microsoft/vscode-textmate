@@ -15,10 +15,10 @@ of regexes a search didn't try keep their earlier contents.
 
 See rust/vendor/README.md.
 
-diff --git a/oniguruma/src/regexec.c b/oniguruma/src/regexec.c
+diff --git a/src/regexec.c b/src/regexec.c
 index 1d4b9d3..71831f3 100644
---- a/oniguruma/src/regexec.c
-+++ b/oniguruma/src/regexec.c
+--- a/src/regexec.c
++++ b/src/regexec.c
 @@ -4471,6 +4471,16 @@ struct OnigRegSetStruct {
    const UChar* tm_key_str;
    const UChar* tm_key_end;

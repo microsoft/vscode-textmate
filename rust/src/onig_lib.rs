@@ -4,7 +4,7 @@
 
 //! onigLib.ts: the regex engine seam (IOnigLib, OnigScanner, OnigString), and a native backend on C Oniguruma
 //! that reproduces vscode-oniguruma's search (regset search for short lines, per-regex cached search for long ones).
-use onig_sys as o;
+use crate::onig_ffi as o;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::os::raw::c_int;
@@ -50,8 +50,8 @@ unsafe extern "C" {
 	/// `onig_regset_search` that reuses each regex's forward_search result
 	/// between calls with the same non-zero `key`, string and end. The string
 	/// must be valid UTF-8 and must not change while its key is in use, which
-	/// holds for an `OnigString` and its `sid`. Added to the vendored
-	/// Oniguruma by `vendor/patches/0005-regset-forward-search-cache.patch`.
+	/// holds for an `OnigString` and its `sid`. Added to Oniguruma by
+	/// `vendor/patches/0005-regset-forward-search-cache.patch`.
 	fn onig_regset_search_keyed(
 		set: *mut o::OnigRegSet,
 		key: u64,
@@ -164,8 +164,14 @@ impl OnigString {
 	}
 }
 
-/// The native backend: C Oniguruma 6.9.8 (the sources vscode-oniguruma 1.7.0 compiles to WASM, bundled by
-/// onig_sys 69.8.1), searched like vscode-oniguruma's onig.cc.
+/// The version of the Oniguruma the port is built with, such as "6.9.8".
+pub fn onig_version() -> &'static std::ffi::CStr {
+	// SAFETY: onig_version returns a static NUL-terminated string.
+	unsafe { std::ffi::CStr::from_ptr(o::onig_version()) }
+}
+
+/// The native backend: C Oniguruma 6.9.8 (the sources vscode-oniguruma 1.7.0 compiles to WASM, built by build.rs
+/// from the vendor/oniguruma submodule with vendor/patches), searched like vscode-oniguruma's onig.cc.
 pub struct NativeOnigLib;
 
 impl NativeOnigLib {

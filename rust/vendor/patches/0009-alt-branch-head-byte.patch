@@ -14,10 +14,10 @@ keyword alternations, such as (?:if|else|for|while), take this path.
 
 See rust/vendor/README.md.
 
-diff --git a/oniguruma/src/regcomp.c b/oniguruma/src/regcomp.c
+diff --git a/src/regcomp.c b/src/regcomp.c
 index d341c38..74cb707 100644
---- a/oniguruma/src/regcomp.c
-+++ b/oniguruma/src/regcomp.c
+--- a/src/regcomp.c
++++ b/src/regcomp.c
 @@ -2421,6 +2421,39 @@ compile_length_gimmick_node(GimmickNode* node, regex_t* reg)
    return len;
  }

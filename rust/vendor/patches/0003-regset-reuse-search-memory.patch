@@ -12,10 +12,10 @@ the regex that the search returns.
 
 See rust/vendor/README.md.
 
-diff --git a/oniguruma/src/regexec.c b/oniguruma/src/regexec.c
+diff --git a/src/regexec.c b/src/regexec.c
 index cb8e620..6726081 100644
---- a/oniguruma/src/regexec.c
-+++ b/oniguruma/src/regexec.c
+--- a/src/regexec.c
++++ b/src/regexec.c
 @@ -4453,6 +4453,15 @@ struct OnigRegSetStruct {
    OnigLen      anc_dmax;    /* (SEMI_)END_BUF anchor distance */
    int          all_low_high;

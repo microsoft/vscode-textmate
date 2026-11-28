@@ -109,7 +109,7 @@ fn main() {
 		count += 1;
 	}
 	let lib = NativeOnigLib;
-	let version = unsafe { std::ffi::CStr::from_ptr(onig_sys::onig_version()) }
+	let version = vscode_textmate::onig_lib::onig_version()
 		.to_string_lossy()
 		.into_owned();
 	let mut failures = Vec::new();

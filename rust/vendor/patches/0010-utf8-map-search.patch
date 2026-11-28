@@ -11,10 +11,10 @@ position. Other encodings take the old loop.
 
 See rust/vendor/README.md.
 
-diff --git a/oniguruma/src/regexec.c b/oniguruma/src/regexec.c
+diff --git a/src/regexec.c b/src/regexec.c
 index 2e78b8a..43a3f0c 100644
---- a/oniguruma/src/regexec.c
-+++ b/oniguruma/src/regexec.c
+--- a/src/regexec.c
++++ b/src/regexec.c
 @@ -5385,6 +5385,18 @@ map_search(OnigEncoding enc, UChar map[],
  {
    const UChar *s = text;

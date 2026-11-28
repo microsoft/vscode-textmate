@@ -6,6 +6,7 @@
 pub mod diff_state_stacks;
 pub mod grammar;
 pub mod json;
+mod onig_ffi;
 pub mod onig_lib;
 pub mod raw;
 pub mod rule;

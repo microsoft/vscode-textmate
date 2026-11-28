@@ -1,22 +1,14 @@
-# Vendored onig_sys
+# Oniguruma
 
-`onig_sys/` is the `onig_sys` crate 69.8.1 from crates.io (rust-onig commit d2bf79faaff42d9c4e83878f3c7608f7db6d8574), which bundles Oniguruma 6.9.8, with the patches in `patches/` applied. `rust/Cargo.toml` depends on that folder by path. A `[patch.crates-io]` entry would not do: Cargo applies `[patch]` only in the manifest it builds from, so a crate that depends on this one by path or Git would get the unpatched crate from crates.io, which lacks `onig_regset_search_keyed`, and fail to link. For the same reason, publishing this crate to crates.io would first need the patched crate published under a name of its own; until then, `cargo publish` refuses, as the dependency has no version.
+`oniguruma/` is a Git submodule of [kkos/oniguruma](https://github.com/kkos/oniguruma) at commit 08d36110c5670c815ad6d6f969e578049d209080 (v6.9.8), the commit that vscode-oniguruma, which vscode-textmate matches with, has in its `deps/oniguruma` submodule. It is never modified: the port's changes to Oniguruma are the patches in `patches/`. After cloning the repository, run `git submodule update --init rust/vendor/oniguruma`, or clone it with `--recurse-submodules`.
 
-`onig_sys/` is generated: never edit it by hand. `update-onig-sys.sh` takes the crate from Cargo's cache, or downloads it, checks its SHA-256, keeps the files below, and applies the patches in `patches/` in order. `update-onig-sys.sh --check` does the same in a temporary folder and fails if `onig_sys/` differs, for example after an edit that has no patch.
+`build.rs` copies `oniguruma/src` to Cargo's `OUT_DIR`, applies the patches in `patches/` to the copy in the order of their names, writes the `config.h` that Oniguruma's configure would write, and compiles with the cc crate the 48 C files that the onig_sys crate (rust-onig) compiles, without its optional POSIX API. It applies each patch strictly: every hunk must find its context at the line numbers it gives, or the build stops and names the patch, the file and the hunk. So the sources the build compiles are always the submodule's with the patches, and nothing needs checking by hand.
 
-## What is kept
+`src/onig_ffi.rs` declares the parts of Oniguruma's C API that `src/onig_lib.rs` uses. `Cargo.toml` sets `links = "onig"`, so Cargo refuses to build the crate together with another crate that links its own Oniguruma, such as onig_sys, instead of linking two copies.
 
-Only what the build uses: the crate's `Cargo.toml`, `build.rs`, `LICENSE.md` and `src/` (`lib.rs`, `ffi.rs`, `bindgened.rs`), Oniguruma's `COPYING`, and the 64 files of `oniguruma/src` that `build.rs` compiles or includes. The tests, documentation, autotools, CMake and Windows files of the crate are left out.
+The patches are numbered from 0003: 0001 and 0002 changed the build script and the bindings of the onig_sys crate, which the port no longer uses.
 
 ## Patches
-
-### `0001-build-rerun-if-changed.patch`: `build.rs` rebuilds when the sources change
-
-Two `cargo:rerun-if-changed` lines (`oniguruma/src`, `build.rs`) before `cc.compile`, so that an edit to the C sources rebuilds the library.
-
-### `0002-allow-fn-pointer-comparisons.patch`: `src/lib.rs` allows a lint in the bindings
-
-`#[allow(unpredictable_function_pointer_comparisons)]` on `mod ffi`. The generated bindings derive `PartialEq` on structs with function pointers, which this lint warns about. Cargo caps lints for crates from crates.io but not for path dependencies, so the vendored crate showed 16 warnings.
 
 ### `0003-regset-reuse-search-memory.patch`: the regset search in `oniguruma/src/regexec.c` reuses its memory
 
@@ -50,7 +42,7 @@ With the patch, `onig_regset_search_keyed` is `onig_regset_search` with one more
 
 The results are the same because `forward_search`, when the search range ends at `end` (as in all of the port's searches), returns the first candidate at or after the character where it starts. A candidate found from an earlier position is therefore also the first one from any later position up to it, and "none" stays none. The cache is bypassed when that argument doesn't hold: a range that ends before `end`, a start in the middle of a character, and a regex whose exact string starts with a UTF-8 continuation byte, which `forward_search` can find in the middle of a character. Built with `-DONIG_REGSET_FS_VERIFY`, every reuse is checked against a real `forward_search` and aborts on a difference; that build gives the same tokens on all 236 corpora of `oracle` without aborting.
 
-`onig_find` in rust/src/onig_lib.rs declares `onig_regset_search_keyed` itself, since the bindings of `onig_sys` don't have it, and passes the string's id as the key: each `OnigString` gets a new id, from 1, and its text never changes.
+`onig_find` in rust/src/onig_lib.rs declares `onig_regset_search_keyed` itself, next to its only use, since it isn't part of Oniguruma's API, and passes the string's id as the key: each `OnigString` gets a new id, from 1, and its text never changes.
 
 On the same benchmark, run three times with and three times without the patch, alternately, the patch takes the warm total from 3,930 to 3,517 ms (−10.5%), and the cold total from 5,423 to 5,013 ms (−7.6%), with the same tokens on every line (`oracle`: 0 differences against vscode-textmate).
 
@@ -90,9 +82,10 @@ On the same benchmark, run three times with and three times without the patch, a
 
 ## Updating
 
-1. Set `VERSION` and `SHA256` in `update-onig-sys.sh` to the new crate (crates.io shows the checksum), and update the list of excluded files in it if `oniguruma/src` gained or lost files that `build.rs` doesn't use.
-2. Run `bash update-onig-sys.sh`. If a patch no longer applies, the script stops and names it. Fix the change by hand in a fresh extraction of the crate, and write the patch again with `git diff --no-index` against an untouched extraction, from the root of the crate so that its paths are relative to it (`a/oniguruma/src/regexec.c`). Keep the text at the top of the patch.
-3. Run `bash update-onig-sys.sh --check`, then the tests: `cargo test --release`, `upstream_tests` and `oracle` (see rust/README.md). The tokens must not change unless the new Oniguruma is meant to change them.
-4. Update the version, the commit and the numbers in this file and in rust/README.md.
+1. Check out the new commit in the submodule, `git -C rust/vendor/oniguruma checkout <commit>`, and commit the change of the submodule.
+2. Run `cargo build --release`. If a patch no longer applies, the build stops and names the patch, the file and the hunk.
+3. To write patch n again: in `rust/vendor/oniguruma`, `git apply` the patches before it, in order, `git add -A`, and redo the change by hand. `git diff` then gives the new patch, with paths relative to the submodule (`a/src/regexec.c`); keep the text at the top of the old patch. Finally, `git reset --hard`, so that the submodule is unmodified again.
+4. Run the tests: `cargo test --release`, `upstream_tests` and `oracle` (see rust/README.md). The tokens must not change unless the new Oniguruma is meant to change them.
+5. Update the version, the commit and the numbers in this file and in rust/README.md.
 
-vscode-textmate matches through vscode-oniguruma, which bundles Oniguruma 6.9.8. Keep the port on 6.9.8 while it does: a newer Oniguruma (onig_sys 69.9.x bundles 6.9.10, with Unicode 16.0) can match differently, and the port would then tokenize differently from vscode-textmate. Upstream Oniguruma (kkos/oniguruma) is archived, so new versions should be rare.
+vscode-textmate matches through vscode-oniguruma, which bundles Oniguruma 6.9.8. Keep the port on 6.9.8 while it does: a newer Oniguruma (6.9.10 has Unicode 16.0) can match differently, and the port would then tokenize differently from vscode-textmate. Upstream Oniguruma (kkos/oniguruma) is archived, so new versions should be rare.

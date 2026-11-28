@@ -38,7 +38,7 @@ fn main() {
 		.unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/probe/cases.json").to_string());
 	let cases = parse_json(&fs::read_to_string(path).unwrap()).unwrap();
 	let lib = NativeOnigLib;
-	let version = unsafe { std::ffi::CStr::from_ptr(onig_sys::onig_version()) }
+	let version = vscode_textmate::onig_lib::onig_version()
 		.to_string_lossy()
 		.into_owned();
 	println!(

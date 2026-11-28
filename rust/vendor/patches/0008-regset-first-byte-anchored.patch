@@ -12,10 +12,10 @@ Grammars use \G and look-behind a lot (TypeScript's keywords start with
 
 See rust/vendor/README.md.
 
-diff --git a/oniguruma/src/regexec.c b/oniguruma/src/regexec.c
+diff --git a/src/regexec.c b/src/regexec.c
 index 3c53393..2e78b8a 100644
---- a/oniguruma/src/regexec.c
-+++ b/oniguruma/src/regexec.c
+--- a/src/regexec.c
++++ b/src/regexec.c
 @@ -4714,7 +4714,9 @@ regset_search_body_position_lead(OnigRegSet* set,
    /* In the per-position loop below, a regex whose candidates are the
       positions where its first byte or exact string matches is tested
