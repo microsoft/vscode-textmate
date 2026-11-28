@@ -1,0 +1,18 @@
+[package]
+name = "vscode-textmate-wasm"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "WebAssembly (Emscripten) build of the Rust port of vscode-textmate, for use from JavaScript"
+
+[dependencies]
+vscode-textmate = { path = ".." }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+
+# Not a member of a parent workspace: it has its own target folder and lock file.
+[workspace]

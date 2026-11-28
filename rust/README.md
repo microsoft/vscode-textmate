@@ -189,6 +189,34 @@ diff grammar-js.txt grammar-rust.txt
 cargo run --release --bin pattern_sweep -- <data dir>
 ```
 
+## WebAssembly build (wasm)
+
+wasm/ builds the port with Emscripten into one `.wasm` file (743 KB) and its loader, and wasm/js/textmate-wasm.js puts vscode-textmate's API on it, so that JavaScript, such as VS Code's tokenization worker, can use the port without a native binary. It replaces both vscode-textmate and vscode-oniguruma: Oniguruma, with the patches of vendor/patches, is compiled into the same module.
+
+Building needs emsdk (7.0.1 here) and the `wasm32-unknown-emscripten` target, and writes `vscode-textmate-wasm.js` and `vscode_textmate_wasm.wasm` to wasm/target/wasm32-unknown-emscripten/release:
+
+```
+rustup target add wasm32-unknown-emscripten
+source <emsdk>/emsdk_env.sh
+cd wasm && cargo build --release --target wasm32-unknown-emscripten
+node js/smoke.js <data dir>/grammars.json <data dir>/theme.json
+```
+
+```js
+const tm = await require('./wasm/js/textmate-wasm.js').create();
+const registry = new tm.Registry({
+	loadGrammar: async scopeName => tm.parseRawGrammar(content, filePath),
+	getInjections: scopeName => injectedScopeNames,
+});
+registry.setTheme(theme);
+const grammar = await registry.loadGrammarWithConfiguration('source.ts', languageId, { embeddedLanguages, tokenTypes, balancedBracketSelectors, unbalancedBracketSelectors });
+const { tokens, ruleStack, stoppedEarly, fonts } = grammar.tokenizeLine2(line, tm.INITIAL, 500);
+```
+
+`create()` returns `{ Registry, INITIAL, parseRawGrammar, diffStateStacksRefEq, applyStateStackDiff }`; it takes an optional `{ factory, wasmBinary }`, the loader and the bytes of the `.wasm`, for a host that loads them itself. The `Registry` takes no `onigLib`. What differs from vscode-textmate: states live in the module and are freed by a `FinalizationRegistry` once JavaScript drops them; the diffs of `diffStateStacksRefEq` are only understood by this module, so both sides of a diff must use it; and a Rust panic aborts the module. The wrapper is CommonJS and reads the `.wasm` with `fs` unless given `wasmBinary`; VS Code would load it as an ES module.
+
+`node js/oracle.js <data dir>` compares the module with the dump of oracle-js/dump.js and fonts.js, as `oracle` does (tokenizeLine2, tokenizeLine scopes, state diff round trips, tokenizing again from rebuilt states, the time limit, and fonts), and exits 1 on any difference; it finds none on the 9 files or on checker.ts and sqlite3.c. `VSCODE_ROOT=<vscode checkout> node js/bench.js <data dir>` times the module against vscode-textmate and vscode-oniguruma in the same Node process, and `VSCODE_TEXTMATE_JS` picks another vscode-textmate build. Against vscode-textmate 9.3.2 and vscode-oniguruma 1.7.0 in Node 24, the module is 2.11× faster warm (3,217 / 6,787 ms) and 2.51× faster cold on the 9 files, and 2.76× faster warm (8,458 / 23,312 ms) on checker.ts and sqlite3.c; it loads in about 3 ms, against about 21 ms for the two packages. It is about 1.45× slower than the native build, and gains least on C, C++ and CSS, whose time goes to Oniguruma, which vscode-oniguruma already runs as WebAssembly.
+
 ## Not ported
 
-`dispose` (dropping does it), debug logging, `parseJSON`'s debug locations (used only to debug grammars), the theme tests (themes.test.ts, which needs vscode-textmate's theme fixtures) and the `UseOnigurumaFindOptions` path (off in vscode-textmate). There is no WebAssembly build and no Node binding yet; for VS Code to use the port, one of them is the next step, followed by measuring it in VS Code's tokenization worker.
+`dispose` (dropping does it), debug logging, `parseJSON`'s debug locations (used only to debug grammars), the theme tests (themes.test.ts, which needs vscode-textmate's theme fixtures) and the `UseOnigurumaFindOptions` path (off in vscode-textmate). There is no Node binding: the WebAssembly build runs in Node too. Using the port in VS Code, and measuring it in its tokenization worker, is the next step.
