@@ -7,7 +7,8 @@
 // `node --max-old-space-size=8192 js/bench.js <dataDir> [tag...]`
 // VSCODE_ROOT points to a folder whose node_modules has vscode-textmate and vscode-oniguruma;
 // VSCODE_TEXTMATE_JS names another vscode-textmate build (as in oracle-js/dump.js), such as this repository's out/src/main.js.
-// Per corpus: grammar load, a cold pass, then warm passes (best of WARM_RUNS, alternating JS and WebAssembly).
+// Per corpus: grammar load, a cold pass, then warm passes (best of WARM_RUNS, alternating JS and WebAssembly),
+// then, outside the timing, a pass that compares every line's tokens. Exits with 1 when any differ, and with 2 when the arguments select no corpus.
 
 const fs = require('fs');
 const path = require('path');
@@ -21,6 +22,7 @@ const wasmDir = path.join(__dirname, '..', 'target', 'wasm32-unknown-emscripten'
 const readJson = p => JSON.parse(fs.readFileSync(p, 'utf8'));
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const kb = bytes => `${(bytes / 1024).toFixed(0)} KB`;
+const corpusTag = file => file.slice('corpus-'.length, -'.json'.length);
 
 function run(api, grammar, lines) {
 	let state = api.INITIAL;
@@ -99,8 +101,13 @@ async function main() {
 	const jsRegistry = new vsctm.Registry({ onigLib, ...sources(vsctm) });
 	const wasmRegistry = new tm.Registry(sources(tm));
 
-	const files = fs.readdirSync(dataDir).filter(f => f.startsWith('corpus-') && f.endsWith('.json')).sort()
-		.filter(f => tags.length === 0 || tags.includes(f.slice('corpus-'.length, -'.json'.length)));
+	const available = fs.readdirSync(dataDir).filter(f => f.startsWith('corpus-') && f.endsWith('.json')).sort();
+	const unknown = tags.filter(tag => !available.some(f => corpusTag(f) === tag));
+	const files = available.filter(f => tags.length === 0 || tags.includes(corpusTag(f)));
+	if (unknown.length || files.length === 0) {
+		console.error(unknown.length ? `not found in ${dataDir}: ${unknown.map(tag => `corpus-${tag}.json`).join(', ')}` : `no corpus-*.json in ${dataDir}`);
+		process.exit(2);
+	}
 
 	console.log(`module load: JS (vscode-textmate + vscode-oniguruma) ${jsModuleMs.toFixed(1)} ms, WebAssembly ${wasmModuleMs.toFixed(1)} ms`);
 	const jsBytes = fs.statSync(vsctmPath).size + fs.statSync(path.join(onigDir, 'main.js')).size + onigBytes.length;
@@ -113,7 +120,6 @@ async function main() {
 	const total = { lines: 0, tokens: 0, jsCold: 0, wasmCold: 0, jsWarm: 0, wasmWarm: 0 };
 	let failed = false;
 	for (const file of files) {
-		const tag = file.slice('corpus-'.length, -'.json'.length);
 		const c = readJson(path.join(dataDir, file));
 		const configuration = {
 			embeddedLanguages: c.embeddedLanguages,
@@ -138,7 +144,7 @@ async function main() {
 		const jsCold = performance.now() - t;
 		await tick();
 		t = performance.now();
-		const wasmTokens = run(tm, wasmGrammar, lines);
+		run(tm, wasmGrammar, lines);
 		const wasmCold = performance.now() - t;
 
 		let jsWarm = Infinity;
@@ -155,9 +161,11 @@ async function main() {
 		}
 
 		let note = '';
-		if (jsTokens !== wasmTokens) {
+		await tick();
+		const differs = firstDifference(js, wasm, lines);
+		if (differs !== -1) {
 			failed = true;
-			note = ` (TOKENS DIFFER from line ${firstDifference(js, wasm, lines) + 1})`;
+			note = ` (TOKENS DIFFER from line ${differs + 1})`;
 		}
 		console.log(`${c.name} | ${lines.length} | ${jsTokens} | ${jsLoad.toFixed(1)} / ${wasmLoad.toFixed(1)} | ${jsCold.toFixed(0)} / ${wasmCold.toFixed(0)} | ${jsWarm.toFixed(0)} / ${wasmWarm.toFixed(0)} | ${(jsWarm / wasmWarm).toFixed(2)}x${note}`);
 		total.lines += lines.length;

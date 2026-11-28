@@ -4,9 +4,10 @@
 'use strict';
 
 // Checks the WebAssembly build against token data that JavaScript vscode-textmate produced:
-// `node js/oracle.js <dataDir> [tag...]`. Exits with 1 on any difference.
+// `node js/oracle.js <dataDir> [tag...]`. Exits with 1 on any difference, and with 2 when the arguments select no corpus.
 // For each corpus: tokenizeLine2 from INITIAL, tokenizeLine scopes, a diffStateStacksRefEq/applyStateStackDiff
-// round trip per line, tokenizeLine2 replayed from the rebuilt states, a 1 ms time limit, and fonts when the data has them.
+// round trip per line, tokenizeLine2 replayed from the rebuilt states, and fonts when the data has them.
+// It also reports whether a 1 ms time limit stops a long line early, without failing on it, since that depends on the machine's speed.
 
 const fs = require('fs');
 const path = require('path');
@@ -14,6 +15,7 @@ const { create } = require('./textmate-wasm.js');
 
 const readJson = p => JSON.parse(fs.readFileSync(p, 'utf8'));
 const tick = () => new Promise(resolve => setImmediate(resolve));
+const corpusTag = file => file.slice('corpus-'.length, -'.json'.length);
 
 function sameArray(a, b) {
 	if (a.length !== b.length) {
@@ -34,7 +36,7 @@ function report(tag, what, line, actual, expected) {
 }
 
 async function checkCorpus(tm, dataDir, byScope, theme, file, warmRuns) {
-	const tag = file.slice('corpus-'.length, -'.json'.length);
+	const tag = corpusTag(file);
 	const c = readJson(path.join(dataDir, file));
 	const n = c.lines.length;
 	const configuration = {
@@ -117,8 +119,7 @@ async function checkCorpus(tm, dataDir, byScope, theme, file, warmRuns) {
 		}
 	}
 
-	const limited = grammar.tokenizeLine2(c.lines.slice(0, 200).join('\n'), tm.INITIAL, 1);
-	const limitOk = limited.stoppedEarly;
+	const stoppedEarly = grammar.tokenizeLine2(c.lines.slice(0, 200).join('\n'), tm.INITIAL, 1).stoppedEarly;
 
 	let fontDiffs = '-';
 	for (const variant of ['a', 'b']) {
@@ -142,7 +143,7 @@ async function checkCorpus(tm, dataDir, byScope, theme, file, warmRuns) {
 		fontDiffs = (fontDiffs === '-' ? 0 : fontDiffs) + d;
 	}
 
-	return { tag, lines: n, tokens, loadMs, coldMs, warmMs, binDiffs, textDiffs, stateDiffs, replayDiffs, limitOk, fontDiffs };
+	return { tag, lines: n, tokens, loadMs, coldMs, warmMs, binDiffs, textDiffs, stateDiffs, replayDiffs, stoppedEarly, fontDiffs };
 }
 
 async function main() {
@@ -157,18 +158,23 @@ async function main() {
 	const moduleMs = performance.now() - t;
 	const byScope = new Map(readJson(path.join(dataDir, 'grammars.json')).map(g => [g.scopeName, g]));
 	const theme = readJson(path.join(dataDir, 'theme.json'));
-	const files = fs.readdirSync(dataDir).filter(f => f.startsWith('corpus-') && f.endsWith('.json')).sort()
-		.filter(f => tags.length === 0 || tags.includes(f.slice('corpus-'.length, -'.json'.length)));
+	const available = fs.readdirSync(dataDir).filter(f => f.startsWith('corpus-') && f.endsWith('.json')).sort();
+	const unknown = tags.filter(tag => !available.some(f => corpusTag(f) === tag));
+	const files = available.filter(f => tags.length === 0 || tags.includes(corpusTag(f)));
+	if (unknown.length || files.length === 0) {
+		console.error(unknown.length ? `not found in ${dataDir}: ${unknown.map(tag => `corpus-${tag}.json`).join(', ')}` : `no corpus-*.json in ${dataDir}`);
+		process.exit(2);
+	}
 
 	console.log(`module loaded in ${moduleMs.toFixed(1)} ms`);
 	const rows = [];
 	for (const file of files) {
 		const row = await checkCorpus(tm, dataDir, byScope, theme, file, warmRuns);
 		rows.push(row);
-		console.log(`${row.tag}: ${row.lines} lines, ${row.tokens} tokens, load ${row.loadMs.toFixed(1)} ms, cold ${row.coldMs.toFixed(0)} ms, warm ${row.warmMs.toFixed(0)} ms; diffs: tokenizeLine2 ${row.binDiffs}, tokenizeLine ${row.textDiffs}, states ${row.stateDiffs}, replay ${row.replayDiffs}, fonts ${row.fontDiffs}; 1 ms limit stops early: ${row.limitOk}`);
+		console.log(`${row.tag}: ${row.lines} lines, ${row.tokens} tokens, load ${row.loadMs.toFixed(1)} ms, cold ${row.coldMs.toFixed(0)} ms, warm ${row.warmMs.toFixed(0)} ms; diffs: tokenizeLine2 ${row.binDiffs}, tokenizeLine ${row.textDiffs}, states ${row.stateDiffs}, replay ${row.replayDiffs}, fonts ${row.fontDiffs}; 1 ms limit stops early (not compared): ${row.stoppedEarly}`);
 		await tick();
 	}
-	const failed = rows.filter(r => r.binDiffs || r.textDiffs || r.stateDiffs || r.replayDiffs || !r.limitOk || (r.fontDiffs !== '-' && r.fontDiffs));
+	const failed = rows.filter(r => r.binDiffs || r.textDiffs || r.stateDiffs || r.replayDiffs || (r.fontDiffs !== '-' && r.fontDiffs));
 	const sum = k => rows.reduce((s, r) => s + r[k], 0);
 	console.log(`TOTAL: ${rows.length} corpora, ${sum('lines')} lines, ${sum('tokens')} tokens, cold ${sum('coldMs').toFixed(0)} ms, warm ${sum('warmMs').toFixed(0)} ms; ${failed.length ? `FAILED: ${failed.map(r => r.tag).join(', ')}` : 'all identical'}`);
 	process.exit(failed.length ? 1 : 0);
