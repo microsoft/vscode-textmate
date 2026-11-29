@@ -1,0 +1,11 @@
+# Changelog
+
+## 9.4.0
+
+- New `vscode-textmate/wasm` export: a port of vscode-textmate to Rust (in `rust/`), with Oniguruma 6.9.8 compiled in, built to WebAssembly. `loadWASM(bytes)` takes the bytes of `release/wasm/vscode-textmate.wasm`, which the package ships, and returns `Registry`, `INITIAL`, `parseRawGrammar`, `diffStateStacksRefEq` and `applyStateStackDiff`, typed with vscode-textmate's own types. It needs no `onigLib`. It produces the same tokens as vscode-textmate with vscode-oniguruma: no difference in 481,930 tokens of 9 corpora, and it tokenizes them about twice as fast once warm. Grammars and registries have `dispose()`. See [rust/README.md](rust/README.md) for what differs from the JavaScript API.
+- The package has an `exports` map. `vscode-textmate`, `vscode-textmate/wasm`, and the paths under `release/` and `types/` that earlier versions shipped resolve as before.
+- The package ships this changelog and `ThirdPartyNotices.txt`, which lists the software compiled into the WebAssembly module.
+- An `end` or `while` pattern that is empty now matches at once, instead of matching `\uFFFF` ([#252](https://github.com/microsoft/vscode-textmate/pull/252)).
+- Escaping a back-reference for an `end` or `while` pattern escapes the characters TextMate 2.0 escapes ([#276](https://github.com/microsoft/vscode-textmate/pull/276)).
+- No failure when `process` exists without `process.env` ([#284](https://github.com/microsoft/vscode-textmate/pull/284)).
+- Building: `npm run build-wasm` builds the WebAssembly module with Rust and Emscripten, and `prepublishOnly` runs it. `tsconfig.json` compiles `src` only.

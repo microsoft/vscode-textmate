@@ -103,6 +103,35 @@ Tokenizing line: }
 
 ```
 
+## Using the WebAssembly build
+
+`vscode-textmate/wasm` is a port of vscode-textmate to Rust, with Oniguruma built in, compiled to WebAssembly. It produces the same tokens as vscode-textmate with vscode-oniguruma, faster, and needs no `onigLib`. `loadWASM` takes the bytes of `release/wasm/vscode-textmate.wasm`, which the package ships, and fetches nothing itself:
+
+```javascript
+const fs = require('fs');
+const { loadWASM } = require('vscode-textmate/wasm');
+
+async function main() {
+    const vsctm = await loadWASM(fs.readFileSync(require.resolve('vscode-textmate/release/wasm/vscode-textmate.wasm')));
+    const registry = new vsctm.Registry({
+        loadGrammar: async (scopeName) => {
+            if (scopeName === 'source.js') {
+                return vsctm.parseRawGrammar(fs.readFileSync('./JavaScript.plist', 'utf8'), './JavaScript.plist');
+            }
+            return null;
+        }
+    });
+    const grammar = await registry.loadGrammar('source.js');
+    const { tokens } = grammar.tokenizeLine('function sayHello(name) {', vsctm.INITIAL);
+    console.log(tokens.map(token => token.scopes.join(' ')));
+    grammar.dispose();
+    registry.dispose();
+}
+main();
+```
+
+The grammars, states and tokens have vscode-textmate's types. See [rust/README.md](./rust/README.md) for what differs from the JavaScript API.
+
 ## For grammar authors
 
 - [vscode-tmgrammar-test](https://github.com/PanAeon/vscode-tmgrammar-test) - for writing unit tests against a grammar
@@ -119,6 +148,7 @@ See [the main.ts file](./src/main.ts)
 * Compile in the background with `npm run watch`
 * Run tests with `npm test`
 * Run benchmark with `npm run benchmark`
+* Build the WebAssembly module with `npm run build-wasm`, which needs Rust and Emscripten (see [rust/README.md](./rust/README.md))
 * Troubleshoot a grammar with `npm run inspect -- PATH_TO_GRAMMAR PATH_TO_FILE`
 
 ## Code of Conduct

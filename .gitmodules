@@ -1,0 +1,3 @@
+[submodule "rust/vendor/oniguruma"]
+	path = rust/vendor/oniguruma
+	url = https://github.com/kkos/oniguruma
