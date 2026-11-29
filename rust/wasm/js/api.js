@@ -287,7 +287,8 @@ async function createApi(factory, options) {
 			registries.register(this, this._h, this);
 			/** The promise of adding the grammar of each scope that was asked for. */
 			this._sources = new Map();
-			this._frozenColorMap = false;
+			/** A copy of the color map given to setTheme, which getColorMap returns as JavaScript does. */
+			this._givenColorMap = undefined;
 			if (this._options.theme || this._options.colorMap) {
 				this.setTheme(this._options.theme, this._options.colorMap);
 			}
@@ -316,14 +317,18 @@ async function createApi(factory, options) {
 			if (!ok) {
 				throw new Error(out());
 			}
-			this._frozenColorMap = Array.isArray(colorMap);
+			this._givenColorMap = Array.isArray(colorMap) ? Array.from(colorMap) : undefined;
 		}
 		getColorMap() {
-			X._tm_registry_get_color_map(this._handle());
+			const h = this._handle();
+			// As in JavaScript: a color map that was given is returned as it was given, null or a hole at id 0
+			// included, and id 0 of one that the theme built is a hole.
+			if (this._givenColorMap) {
+				return this._givenColorMap.slice(0);
+			}
+			X._tm_registry_get_color_map(h);
 			const m = JSON.parse(out());
-			// As in JavaScript: a color map that was given is returned as it is, and id 0 of one that the theme built
-			// is a hole.
-			if (!this._frozenColorMap && m.length && m[0] === '') {
+			if (m.length && m[0] === '') {
 				delete m[0];
 			}
 			return m;

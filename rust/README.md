@@ -139,7 +139,7 @@ All of these are as in vscode-textmate, except the last.
 
 ## Building and testing
 
-Rust 1.85 or later, with edition 2024 (`rust-version` in Cargo.toml; `cargo test` passes with 1.85.0 and 1.100.0), and a C compiler (build.rs compiles Oniguruma from source with the `cc` crate, and src/onig_ffi.rs declares its API by hand, so neither libclang nor bindgen is needed). Built and tested on an arm64 Mac only. The WebAssembly build needs Rust 1.100.0 and emsdk 7.0.1 (see below).
+Rust 1.85 or later, with edition 2024 (`rust-version` in Cargo.toml; `cargo test` passes with 1.85.0 and 1.100.0), and a C compiler (build.rs compiles Oniguruma from source with the `cc` crate, and src/onig_ffi.rs declares its API by hand, so neither libclang nor bindgen is needed). Built and tested here on an arm64 Mac; CI builds and tests it on ubuntu-latest (see below). Oniguruma is compiled as gnu17, because it isn't valid C23 (see vendor/README.md). The WebAssembly build needs Rust 1.100.0 and emsdk 7.0.1 (see below).
 
 ```sh
 git submodule update --init vendor/oniguruma  # once, after cloning (or clone with --recurse-submodules)
@@ -206,6 +206,10 @@ npm run wasm-smoke       # tokenizes test-cases with vscode-textmate and with vs
 ```
 
 The cargo build leaves `vscode-textmate-wasm.js` and `vscode_textmate_wasm.wasm` in wasm/target/wasm32-unknown-emscripten/release, where the `create()` of wasm/js/textmate-wasm.js loads them for js/oracle.js, js/bench.js and js/smoke.js (`node js/smoke.js <data dir>/grammars.json <data dir>/theme.json`, from wasm/).
+
+`prepack`, which `npm pack` and `npm publish` run, is scripts/check-release.js: it refuses to pack when release/main.js, the types, or release/wasm/main.js, main.d.ts and vscode-textmate.wasm are missing or empty, when the `.wasm` is not a WebAssembly module, or when release/wasm/main.js was built for another version, because npm would otherwise leave the missing files out of the package without a word.
+
+Pull requests run .github/workflows/ci.yml on ubuntu-latest: the JavaScript tests, `cargo test --release` and `upstream_tests`, the WebAssembly build with `npm run wasm-smoke`, and the smoke test against a packed tarball installed into a new project. The publishing pipeline, build/pipeline.yml, runs on main and publishes when it is queued with publishPackage. It installs the same toolchain with two scripts that also work on a developer's Linux or macOS machine: build/setup-rust.sh installs rustup when it is missing, from rustup-init 1.29.3 checked against its SHA-256, then Rust 1.100.0 with the `wasm32-unknown-emscripten` target, and build/setup-emsdk.sh clones emsdk 7.0.1 into `EMSDK_DIR` (`~/emsdk` by default), checks the commit of its tag, and installs and activates it. In Azure Pipelines they give the next steps what `source emsdk_env.sh` gives a shell: the tools on the `PATH`, Rust 1.100.0 selected with `RUSTUP_TOOLCHAIN`, `EMSDK`, and `EMSDK_PYTHON` where emsdk installs its own Python (on macOS, emcc needs Python 3.10 or later and the system's python3 is 3.9). Elsewhere they leave rustup's default toolchain as it is, and a shell still sources `"${EMSDK_DIR:-$HOME/emsdk}/emsdk_env.sh"` after setup-emsdk.sh. The build job checks out vendor/oniguruma, runs both scripts, builds the JavaScript package and the WebAssembly module, and runs `npm run wasm-smoke`; the test job installs Rust only and runs `npm test`, `cargo test --release` and `upstream_tests` on ../test-cases.
 
 ```js
 const { loadWASM } = require('vscode-textmate/wasm');

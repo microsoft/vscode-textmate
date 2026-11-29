@@ -106,6 +106,17 @@ const env = {
 		`--remap-path-prefix=${cargoHome}=cargo`,
 	].join('\x1f'),
 };
+// cc-rs, which compiles Oniguruma, takes a global CC or AR (such as a sysroot's) over Emscripten's emcc and emar: name
+// them for the target unless one is set for it. Not on Windows, where they are batch files that cc-rs runs through cmd
+// only when it picks them itself.
+if (process.platform !== 'win32') {
+	for (const [tool, name] of [['CC', 'emcc'], ['AR', 'emar']]) {
+		const vars = [`${tool}_${TARGET}`, `${tool}_${TARGET.replace(/-/g, '_')}`, `TARGET_${tool}`];
+		if (vars.every(v => !process.env[v])) {
+			env[vars[1]] = name;
+		}
+	}
+}
 if (run('cargo', ['build', '--release', '--target', TARGET, '--target-dir', TARGET_DIR], { cwd: CRATE, inherit: true, env }).status !== 0) {
 	fail('cargo build failed.');
 }

@@ -28,6 +28,15 @@ extends:
       - name: vscode-textmate
 
         buildSteps:
+          - script: git submodule update --init rust/vendor/oniguruma
+            displayName: Check out Oniguruma
+
+          - script: bash ./build/setup-rust.sh
+            displayName: Install Rust
+
+          - script: bash ./build/setup-emsdk.sh
+            displayName: Install Emscripten
+
           - script: npm ci
             displayName: Install dependencies
 
@@ -37,12 +46,25 @@ extends:
           - script: npm run bundle
             displayName: Bundle
 
+          - script: npm run build-wasm
+            displayName: Build WebAssembly
+
+          - script: npm run wasm-smoke
+            displayName: Compare WebAssembly build with JavaScript
+
         testPlatforms:
           - name: Linux
             nodeVersions:
               - 22.x
+            useSysroot: false
 
         testSteps:
+          - script: git submodule update --init rust/vendor/oniguruma
+            displayName: Check out Oniguruma
+
+          - script: bash ./build/setup-rust.sh
+            displayName: Install Rust
+
           - script: npm ci
             displayName: Install dependencies
 
@@ -51,5 +73,16 @@ extends:
 
           - script: npm test
             displayName: Test
+
+          - script: cargo test --release
+            displayName: Test Rust port
+            workingDirectory: rust
+
+          - script: cargo run --release --bin upstream_tests -- ../test-cases
+            displayName: Run the test cases on the Rust port
+            workingDirectory: rust
+
+        # The WebAssembly build doesn't run on Windows and was verified by hand, as in vscode-oniguruma.
+        skipAPIScan: 'true'
 
         publishPackage: ${{ parameters.publishPackage }}

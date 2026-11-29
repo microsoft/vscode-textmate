@@ -160,6 +160,17 @@ async function main() {
 	throws(() => wasmRegistry.setTheme(missing, colorMap), 'Missing color in color map - #ABCDEF', 'wasm with a color missing from the color map');
 	wasmRegistry.setTheme(frozenTheme, colorMap);
 	check(same(wasmRegistry.getColorMap(), jsRegistry.getColorMap()), 'getColorMap after a failed setTheme');
+	wasmRegistry.dispose();
+
+	// Id 0 of a color map, entry by entry, which JSON doesn't tell apart: VS Code's has a hole there.
+	const shape = m => Array.from({ length: m.length }, (_, i) => !(i in m) ? '<hole>' : m[i] === undefined ? '<undefined>' : m[i] === null ? '<null>' : m[i]);
+	for (const [desc, given] of [['null', [null, '#FFFFFF', '#000000', '#FF0000']], ['a hole', [, '#FFFFFF', '#000000', '#FF0000']], ['no color map', undefined]]) {
+		const jsShape = new js.Registry({ onigLib, theme: frozenTheme, colorMap: given, loadGrammar: async () => null }).getColorMap();
+		const w = new wasm.Registry({ theme: frozenTheme, colorMap: given, loadGrammar: async () => null });
+		const wasmShape = w.getColorMap();
+		w.dispose();
+		check(same(shape(wasmShape), shape(jsShape)), `getColorMap with ${desc} at id 0: ${JSON.stringify(shape(wasmShape))} instead of ${JSON.stringify(shape(jsShape))}`);
+	}
 
 	// States of another instance.
 	const other = await wasmModule.loadWASM(bytes);

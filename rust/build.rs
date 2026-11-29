@@ -105,6 +105,12 @@ fn main() {
 	for file in FILES {
 		cc.file(src.join(file));
 	}
+	// Oniguruma 6.9.8 doesn't compile as C23: st.h declares its callbacks as `int (*)(ANYARGS)` with an empty ANYARGS,
+	// which C23 reads as `int (*)(void)`, so regparse.c fails with a compiler that defaults to C23, as GCC 15 and later
+	// do (CI caught it on ubuntu-latest). gnu17 is what Apple clang and Emscripten default to. MSVC has no gnu17.
+	if !cc.get_compiler().is_like_msvc() {
+		cc.std("gnu17");
+	}
 	cc.warnings(false);
 	cc.compile("onig");
 }
