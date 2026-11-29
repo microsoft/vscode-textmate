@@ -6,7 +6,7 @@
 // Compares the WebAssembly build with JavaScript vscode-textmate on vscode-oniguruma, in one process:
 // `node --max-old-space-size=8192 js/bench.js <dataDir> [tag...]`
 // VSCODE_ROOT points to a folder whose node_modules has vscode-textmate and vscode-oniguruma;
-// VSCODE_TEXTMATE_JS names another vscode-textmate build (as in oracle-js/dump.js), such as this repository's out/src/main.js.
+// VSCODE_TEXTMATE_JS names another vscode-textmate build (as in oracle-js/dump.js), such as this repository's out/main.js.
 // Per corpus: grammar load, a cold pass, then warm passes (best of WARM_RUNS, alternating JS and WebAssembly),
 // then, outside the timing, a pass that compares every line's tokens. Exits with 1 when any differ, and with 2 when the arguments select no corpus.
 
@@ -111,7 +111,7 @@ async function main() {
 
 	console.log(`module load: JS (vscode-textmate + vscode-oniguruma) ${jsModuleMs.toFixed(1)} ms, WebAssembly ${wasmModuleMs.toFixed(1)} ms`);
 	const jsBytes = fs.statSync(vsctmPath).size + fs.statSync(path.join(onigDir, 'main.js')).size + onigBytes.length;
-	const wasmBytes = fs.statSync(path.join(wasmDir, 'vscode_textmate_wasm.wasm')).size + fs.statSync(path.join(wasmDir, 'vscode-textmate-wasm.js')).size + fs.statSync(path.join(__dirname, 'textmate-wasm.js')).size;
+	const wasmBytes = fs.statSync(path.join(wasmDir, 'vscode_textmate_wasm.wasm')).size + fs.statSync(path.join(wasmDir, 'vscode-textmate-wasm.js')).size + fs.statSync(path.join(__dirname, 'api.js')).size;
 	console.log(`size: JS ${kb(jsBytes)} (onig.wasm ${kb(onigBytes.length)}), WebAssembly ${kb(wasmBytes)} (.wasm ${kb(fs.statSync(path.join(wasmDir, 'vscode_textmate_wasm.wasm')).size)})`);
 	console.log(`warm = best of ${warmRuns}\n`);
 	console.log('corpus | lines | tokens | load JS / wasm (ms) | cold JS / wasm (ms) | warm JS / wasm (ms) | warm speedup');

@@ -40,11 +40,13 @@ fn main() {
 	let flags = [
 		"-sMODULARIZE=1".to_string(),
 		"-sEXPORT_NAME=createTextMateWasm".to_string(),
-		"-sENVIRONMENT=node,web,worker".to_string(),
+		"-sENVIRONMENT=web,worker".to_string(),
 		"-sINVOKE_RUN=0".to_string(),
 		"-sALLOW_MEMORY_GROWTH=1".to_string(),
 		"-sSTACK_SIZE=8MB".to_string(),
 		"-sFILESYSTEM=0".to_string(),
+		// The host passes the bytes of the .wasm file: the module never fetches or reads it.
+		"-sINCOMING_MODULE_JS_API=instantiateWasm,print,printErr".to_string(),
 		"-sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAPU32".to_string(),
 		format!("-sEXPORTED_FUNCTIONS={exports}"),
 	];

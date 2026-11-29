@@ -42,7 +42,7 @@ fn set_out(f: impl FnOnce(&mut String)) {
 	OUT.with(|o| {
 		let mut o = o.borrow_mut();
 		o.clear();
-		f(&mut *o);
+		f(&mut o);
 	});
 }
 
@@ -98,6 +98,18 @@ fn strings(j: Option<&Json>) -> Vec<String> {
 		.unwrap_or_default()
 }
 
+/// A color map keeps its holes (such as the `null` at id 0 that `getColorMap` returns), so that the ids of the
+/// colors after them stay where they are.
+fn color_map(j: Option<&Json>) -> Vec<String> {
+	j.and_then(Json::as_array)
+		.map(|a| {
+			a.iter()
+				.map(|s| s.as_str().unwrap_or_default().to_string())
+				.collect()
+		})
+		.unwrap_or_default()
+}
+
 fn pairs(j: Option<&Json>) -> Vec<(String, u32)> {
 	match j {
 		Some(Json::Object(o)) => o
@@ -137,15 +149,6 @@ fn json_num(o: &mut String, v: f64) {
 		let _ = write!(o, "{}", v as i64);
 	} else {
 		let _ = write!(o, "{v}");
-	}
-}
-
-fn json_opt_int(o: &mut String, v: Option<i64>) {
-	match v {
-		Some(v) => {
-			let _ = write!(o, "{v}");
-		}
-		None => o.push_str("null"),
 	}
 }
 
@@ -195,10 +198,14 @@ fn json_scopes(o: &mut String, list: &[AttributedScopeStackFrame]) {
 }
 
 fn json_frame(o: &mut String, f: &StateStackFrame) {
-	let _ = write!(o, "{{\"ruleId\":{},\"enterPos\":", f.rule_id);
-	json_opt_int(o, f.enter_pos);
-	o.push_str(",\"anchorPos\":");
-	json_opt_int(o, f.anchor_pos);
+	// As in vscode-textmate, which leaves out the positions that it doesn't keep.
+	let _ = write!(o, "{{\"ruleId\":{}", f.rule_id);
+	if let Some(v) = f.enter_pos {
+		let _ = write!(o, ",\"enterPos\":{v}");
+	}
+	if let Some(v) = f.anchor_pos {
+		let _ = write!(o, ",\"anchorPos\":{v}");
+	}
 	let _ = write!(
 		o,
 		",\"beginRuleCapturedEOL\":{},\"endRule\":",
@@ -258,10 +265,8 @@ fn make_registry(sources: &Sources, misses: Option<Rc<RefCell<Vec<String>>>>) ->
 		color_map: None,
 		load_grammar: Box::new(move |scope: &str| {
 			let found = src.borrow().get(scope).map(|(raw, _)| raw.clone());
-			if found.is_none() {
-				if let Some(m) = &misses {
-					m.borrow_mut().push(scope.to_string());
-				}
+			if let (None, Some(m)) = (&found, &misses) {
+				m.borrow_mut().push(scope.to_string());
 			}
 			found
 		}),
@@ -361,9 +366,12 @@ pub unsafe extern "C" fn tm_registry_set_theme(r: u32, tp: u32, tl: u32, cp: u32
 	let color_map = if cl == 0 {
 		None
 	} else {
-		Some(strings(parse_json(str_arg(cp, cl)).ok().as_ref()))
+		Some(color_map(parse_json(str_arg(cp, cl)).ok().as_ref()))
 	};
-	r.registry.set_theme(&theme, color_map.as_deref());
+	if let Err(e) = r.registry.try_set_theme(&theme, color_map.as_deref()) {
+		set_out(|o| o.push_str(&e));
+		return 0;
+	}
 	set_out(|_| {});
 	1
 }
@@ -392,11 +400,12 @@ pub unsafe extern "C" fn tm_registry_load_grammar(
 		r.registry.load_grammar(scope)
 	} else {
 		let cfg = parse_json(str_arg(cp, cl)).unwrap_or(Json::Null);
-		let mut config = GrammarConfiguration::default();
-		config.embedded_languages = pairs(cfg.get("embeddedLanguages"));
-		config.token_types = pairs(cfg.get("tokenTypes"));
-		config.balanced_bracket_selectors = strings(cfg.get("balancedBracketSelectors"));
-		config.unbalanced_bracket_selectors = strings(cfg.get("unbalancedBracketSelectors"));
+		let config = GrammarConfiguration {
+			embedded_languages: pairs(cfg.get("embeddedLanguages")),
+			token_types: pairs(cfg.get("tokenTypes")),
+			balanced_bracket_selectors: strings(cfg.get("balancedBracketSelectors")),
+			unbalanced_bracket_selectors: strings(cfg.get("unbalancedBracketSelectors")),
+		};
 		r.registry
 			.load_grammar_with_configuration(scope, lang, &config)
 	};
@@ -535,7 +544,8 @@ pub unsafe extern "C" fn tm_diff_state_stacks(a: u32, b: u32) {
 	});
 }
 
-/// Applies a diff that `tm_diff_state_stacks` wrote. Returns a new state handle, or 0.
+/// Applies a diff that `tm_diff_state_stacks` wrote. Returns a new state handle, 0 for `INITIAL`, or `u32::MAX`
+/// with the error in the out buffer when the diff isn't JSON.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tm_apply_state_stack_diff(h: u32, jp: u32, jl: u32) -> u32 {
 	let s = state_arg(h);
@@ -543,7 +553,7 @@ pub unsafe extern "C" fn tm_apply_state_stack_diff(h: u32, jp: u32, jl: u32) -> 
 		Ok(j) => j,
 		Err(e) => {
 			set_out(|o| o.push_str(&e));
-			return 0;
+			return u32::MAX;
 		}
 	};
 	let diff = StackDiff {

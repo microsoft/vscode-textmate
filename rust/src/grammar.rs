@@ -2037,6 +2037,14 @@ impl Registry {
 			.set_theme(Theme::create_from_raw_theme(Some(theme), color_map));
 	}
 
+	/// Like `set_theme`, but returns the error that the TS throws when a frozen color map lacks a color of the
+	/// theme, and keeps the previous theme then.
+	pub fn try_set_theme(&self, theme: &Json, color_map: Option<&[String]>) -> Result<(), String> {
+		self.sync_registry
+			.set_theme(Theme::try_create_from_raw_theme(Some(theme), color_map)?);
+		Ok(())
+	}
+
 	/// Returns a lookup array for color ids.
 	pub fn get_color_map(&self) -> Vec<String> {
 		self.sync_registry.get_color_map()

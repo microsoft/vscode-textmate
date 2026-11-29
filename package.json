@@ -1,6 +1,6 @@
 {
   "name": "vscode-textmate",
-  "version": "9.3.2",
+  "version": "9.4.0",
   "description": "VSCode TextMate grammar helpers",
   "author": {
     "name": "Microsoft Corporation"
@@ -10,8 +10,32 @@
   "files": [
     "release/**/*.js",
     "!release/tests/**/*.js",
-    "types/vscode-textmate.d.ts"
+    "release/wasm/main.d.ts",
+    "release/wasm/vscode-textmate.wasm",
+    "types/vscode-textmate.d.ts",
+    "CHANGELOG.md",
+    "ThirdPartyNotices.txt"
   ],
+  "exports": {
+    ".": {
+      "types": "./types/vscode-textmate.d.ts",
+      "default": "./release/main.js"
+    },
+    "./wasm": {
+      "types": "./release/wasm/main.d.ts",
+      "default": "./release/wasm/main.js"
+    },
+    "./release/*": "./release/*",
+    "./types/*": "./types/*",
+    "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "wasm": [
+        "./release/wasm/main.d.ts"
+      ]
+    }
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/microsoft/vscode-textmate"
@@ -29,9 +53,11 @@
     "tmconvert": "node scripts/tmconvert.js",
     "version": "npm run compile && npm run test",
     "postversion": "git push && git push --tags",
-    "prepublishOnly": "tsc && webpack --progress && npm run api-extractor",
+    "prepublishOnly": "tsc && webpack --progress && npm run api-extractor && npm run build-wasm",
     "bundle": "webpack && npm run api-extractor",
-    "api-extractor": "mkdirp etc && npx api-extractor run --local"
+    "api-extractor": "mkdirp etc && npx api-extractor run --local",
+    "build-wasm": "node scripts/build-wasm.js",
+    "wasm-smoke": "node scripts/wasm-smoke.js"
   },
   "devDependencies": {
     "@microsoft/api-extractor": "^7.48.0",

@@ -135,11 +135,11 @@ All of these are as in vscode-textmate, except the last.
 - `FontAttribute::with` replaces only fields that are truthy in JS, so a font size of 0 or an empty font family keeps the parent's.
 - States rebuilt from a diff carry no fonts, and adjacent font ranges with equal options merge into one.
 - A pattern that doesn't compile doesn't raise an error; the scanner gives vscode-oniguruma 1.7.0's results for it (see Engine parity).
-- INITIAL is `None` rather than a frame of its own, so a diff from INITIAL has one pop fewer than in JS; applying it rebuilds an equal state.
+- INITIAL is `None` rather than a frame of its own. Diffs still count it as JS does: a diff from INITIAL pops it, and a diff to INITIAL pushes INITIAL's frame. Applying such a diff returns INITIAL itself, where vscode-textmate returns a state equal to it.
 
 ## Building and testing
 
-Rust 1.85 or later, with edition 2024 (`rust-version` in Cargo.toml; `cargo test` passes with 1.85.0 and 1.100.0), and a C compiler (build.rs compiles Oniguruma from source with the `cc` crate, and src/onig_ffi.rs declares its API by hand, so neither libclang nor bindgen is needed). Built and tested on an arm64 Mac only.
+Rust 1.85 or later, with edition 2024 (`rust-version` in Cargo.toml; `cargo test` passes with 1.85.0 and 1.100.0), and a C compiler (build.rs compiles Oniguruma from source with the `cc` crate, and src/onig_ffi.rs declares its API by hand, so neither libclang nor bindgen is needed). Built and tested on an arm64 Mac only. The WebAssembly build needs Rust 1.100.0 and emsdk 7.0.1 (see below).
 
 ```sh
 git submodule update --init vendor/oniguruma  # once, after cloning (or clone with --recurse-submodules)
@@ -151,9 +151,9 @@ cargo run --release --example tokenize
 cargo run --release --bin upstream_tests -- ../test-cases [--dump]
 ```
 
-`cargo fmt --check` and `cargo clippy --release --all-targets` report nothing. rustfmt.toml sets hard tabs, which VS Code's Rust code and this repository's TypeScript also use.
+`cargo fmt --check` and `cargo clippy --release --all-targets` report nothing, here and in wasm/ (there with `--target wasm32-unknown-emscripten`). rustfmt.toml sets hard tabs, which VS Code's Rust code and this repository's TypeScript also use.
 
-The comparison with vscode-textmate runs in two steps: oracle-js dumps what vscode-textmate does, and `oracle` compares the port with it. By default oracle-js uses the vscode-textmate that the VS Code checkout installed (9.3.2); to compare with this repository's build instead, run `npm install && npm run compile` at its root and set `VSCODE_TEXTMATE_JS=<this repository>/out/src/main.js`.
+The comparison with vscode-textmate runs in two steps: oracle-js dumps what vscode-textmate does, and `oracle` compares the port with it. By default oracle-js uses the vscode-textmate that the VS Code checkout installed (9.3.2); to compare with this repository's build instead, run `npm install && npm run compile` at its root and set `VSCODE_TEXTMATE_JS=<this repository>/out/main.js`.
 
 ```sh
 VSCODE_ROOT=<vscode checkout> node oracle-js/dump.js <data dir>
@@ -191,19 +191,25 @@ cargo run --release --bin pattern_sweep -- <data dir>
 
 ## WebAssembly build (wasm)
 
-wasm/ builds the port with Emscripten into one `.wasm` file (743 KB) and its loader, and wasm/js/textmate-wasm.js puts vscode-textmate's API on it, so that JavaScript, such as VS Code's tokenization worker, can use the port without a native binary. It replaces both vscode-textmate and vscode-oniguruma: Oniguruma, with the patches of vendor/patches, is compiled into the same module.
+wasm/ builds the port with Emscripten into one `.wasm` file (about 760 KB) and its loader, and wasm/js/api.js puts vscode-textmate's API on it, so that JavaScript, such as VS Code's tokenization worker, can use the port without a native binary. It replaces both vscode-textmate and vscode-oniguruma: Oniguruma, with the patches of vendor/patches, is compiled into the same module. The npm package ships it as `vscode-textmate/wasm`: release/wasm/main.js (UMD, like release/main.js), its types release/wasm/main.d.ts, and release/wasm/vscode-textmate.wasm.
 
-Building needs emsdk (7.0.1 here) and the `wasm32-unknown-emscripten` target, and writes `vscode-textmate-wasm.js` and `vscode_textmate_wasm.wasm` to wasm/target/wasm32-unknown-emscripten/release:
+The toolchain it is built and tested with: Rust 1.100.0 with the `wasm32-unknown-emscripten` target, emsdk 7.0.1, Node.js 22 or later, and git. `npm run build-wasm` checks that these tools and the target are installed and prints their versions, inits vendor/oniguruma when it is missing, runs `cargo build --release --target wasm32-unknown-emscripten` in wasm/, and writes release/wasm/. `prepublishOnly` runs it after the JavaScript build, so `npm publish` from a clean clone builds the whole package:
 
+```sh
+rustup toolchain install 1.100.0 --target wasm32-unknown-emscripten
+<emsdk>/emsdk install 7.0.1 && <emsdk>/emsdk activate 7.0.1 && source <emsdk>/emsdk_env.sh
+
+# at the repository's root
+npm ci
+npm run prepublishOnly   # tsc, webpack, api-extractor, then build-wasm
+npm run wasm-smoke       # tokenizes test-cases with vscode-textmate and with vscode-textmate/wasm, and compares
 ```
-rustup target add wasm32-unknown-emscripten
-source <emsdk>/emsdk_env.sh
-cd wasm && cargo build --release --target wasm32-unknown-emscripten
-node js/smoke.js <data dir>/grammars.json <data dir>/theme.json
-```
+
+The cargo build leaves `vscode-textmate-wasm.js` and `vscode_textmate_wasm.wasm` in wasm/target/wasm32-unknown-emscripten/release, where the `create()` of wasm/js/textmate-wasm.js loads them for js/oracle.js, js/bench.js and js/smoke.js (`node js/smoke.js <data dir>/grammars.json <data dir>/theme.json`, from wasm/).
 
 ```js
-const tm = await require('./wasm/js/textmate-wasm.js').create();
+const { loadWASM } = require('vscode-textmate/wasm');
+const tm = await loadWASM(fs.readFileSync(require.resolve('vscode-textmate/release/wasm/vscode-textmate.wasm')));
 const registry = new tm.Registry({
 	loadGrammar: async scopeName => tm.parseRawGrammar(content, filePath),
 	getInjections: scopeName => injectedScopeNames,
@@ -213,10 +219,10 @@ const grammar = await registry.loadGrammarWithConfiguration('source.ts', languag
 const { tokens, ruleStack, stoppedEarly, fonts } = grammar.tokenizeLine2(line, tm.INITIAL, 500);
 ```
 
-`create()` returns `{ Registry, INITIAL, parseRawGrammar, diffStateStacksRefEq, applyStateStackDiff }`; it takes an optional `{ factory, wasmBinary }`, the loader and the bytes of the `.wasm`, for a host that loads them itself. The `Registry` takes no `onigLib`. What differs from vscode-textmate: states live in the module and are freed by a `FinalizationRegistry` once JavaScript drops them; the diffs of `diffStateStacksRefEq` are only understood by this module, so both sides of a diff must use it; and a Rust panic aborts the module. The wrapper is CommonJS and reads the `.wasm` with `fs` unless given `wasmBinary`; VS Code would load it as an ES module.
+`loadWASM` takes the bytes of the `.wasm` (an `ArrayBuffer`, a typed array, or anything with `arrayBuffer()`, such as a `Response`), or `{ data, print, printErr }`, much as vscode-oniguruma's `loadWASM` does, and fetches nothing itself; each call makes a new instance of the module. It returns `{ Registry, INITIAL, parseRawGrammar, diffStateStacksRefEq, applyStateStackDiff }`, typed with vscode-textmate's own types. What differs from vscode-textmate: the `Registry` ignores `onigLib`, since Oniguruma is in the module, and has no `addGrammar`; states live in the module and are freed by a `FinalizationRegistry` once JavaScript drops them, and grammars and registries also have `dispose()` to free theirs at once; the raw grammars of `parseRawGrammar` can only be passed back to the module, and each `loadGrammar` returns a new grammar object; the diffs of `diffStateStacksRefEq` are plain objects of vscode-textmate's shape, so another instance can apply them, but, as with vscode-textmate, they hold rule ids and token attributes, so the instance that applies one must have loaded the same grammar and theme; and a Rust panic aborts the module, after which every call throws.
 
-`node js/oracle.js <data dir>` compares the module with the dump of oracle-js/dump.js and fonts.js, as `oracle` does (tokenizeLine2, tokenizeLine scopes, state diff round trips, tokenizing again from rebuilt states, and fonts), reports whether the 1 ms time limit stops a line early without failing on it, and exits 1 on any difference and 2 when its arguments select no corpus; it finds none on the 9 files or on checker.ts and sqlite3.c. `VSCODE_ROOT=<vscode checkout> node js/bench.js <data dir>` times the module against vscode-textmate and vscode-oniguruma in the same Node process, then compares every line's tokens from both outside the timing and exits 1 if any differ, and `VSCODE_TEXTMATE_JS` picks another vscode-textmate build. Against vscode-textmate 9.3.2 and vscode-oniguruma 1.7.0 in Node 24, the module is 2.11× faster warm (3,217 / 6,787 ms) and 2.51× faster cold on the 9 files, and 2.76× faster warm (8,458 / 23,312 ms) on checker.ts and sqlite3.c; it loads in about 3 ms, against about 21 ms for the two packages. It is about 1.45× slower than the native build, and gains least on C, C++ and CSS, whose time goes to Oniguruma, which vscode-oniguruma already runs as WebAssembly.
+`node js/oracle.js <data dir>` compares the module with the dump of oracle-js/dump.js and fonts.js, as `oracle` does (tokenizeLine2, tokenizeLine scopes, state diff round trips, tokenizing again from rebuilt states, and fonts), reports whether the 1 ms time limit stops a line early without failing on it, and exits 1 on any difference and 2 when its arguments select no corpus; it finds none on the 9 files or on checker.ts and sqlite3.c. `VSCODE_ROOT=<vscode checkout> node js/bench.js <data dir>` times the module against vscode-textmate and vscode-oniguruma in the same Node process, then compares every line's tokens from both outside the timing and exits 1 if any differ, and `VSCODE_TEXTMATE_JS` picks another vscode-textmate build. Against vscode-textmate 9.3.2 and vscode-oniguruma 1.7.0 in Node 24, the module is 2.11× faster warm (3,217 / 6,787 ms) and 2.51× faster cold on the 9 files, and 2.76× faster warm (8,458 / 23,312 ms) on checker.ts and sqlite3.c; it loads in about 3 ms, against about 21 ms for the two packages. It is about 1.46× slower than the native build (3,217 / 2,197 ms on the 9 files), and gains least on C, C++ and CSS, whose time goes to Oniguruma, which vscode-oniguruma already runs as WebAssembly.
 
 ## Not ported
 
-`dispose` (dropping does it), debug logging, `parseJSON`'s debug locations (used only to debug grammars), the theme tests (themes.test.ts, which needs vscode-textmate's theme fixtures) and the `UseOnigurumaFindOptions` path (off in vscode-textmate). There is no Node binding: the WebAssembly build runs in Node too. Using the port in VS Code, and measuring it in its tokenization worker, is the next step.
+`dispose` in the Rust API (dropping does it; the wasm build's grammars and registries have `dispose()`), debug logging, `parseJSON`'s debug locations (used only to debug grammars), the theme tests (themes.test.ts, which needs vscode-textmate's theme fixtures) and the `UseOnigurumaFindOptions` path (off in vscode-textmate). There is no Node binding: the WebAssembly build runs in Node too, and VS Code can use it by loading `vscode-textmate/wasm` in its tokenization worker in place of vscode-textmate and vscode-oniguruma.

@@ -5,7 +5,7 @@
 // Shared setup of the JS oracle: loads vscode-textmate and vscode-oniguruma from a VS Code checkout (set
 // VSCODE_ROOT to it, after `pnpm install`) and registers its built-in grammars and its 2026 Dark theme the way
 // VS Code does. Set VSCODE_TEXTMATE_JS to the main.js of another vscode-textmate build, such as this repository's
-// own (`npm run compile` emits it at out/src/main.js), to compare the port with it instead of the package VS Code
+// own (`npm run compile` emits it at out/main.js), to compare the port with it instead of the package VS Code
 // installed.
 'use strict';
 const fs = require('fs');

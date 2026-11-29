@@ -234,15 +234,19 @@ impl ColorMap {
 		m
 	}
 	pub fn get_id(&mut self, color: Option<&str>) -> u32 {
-		let Some(color) = color else { return 0 };
+		self.try_get_id(color).unwrap_or_else(|e| panic!("{e}"))
+	}
+	/// Like `get_id`, but returns the error that the TS throws for a color missing from a frozen color map.
+	pub fn try_get_id(&mut self, color: Option<&str>) -> Result<u32, String> {
+		let Some(color) = color else { return Ok(0) };
 		let color = color.to_uppercase();
 		if let Some(&v) = self.color2id.get(&color) {
 			if v != 0 {
-				return v;
+				return Ok(v);
 			}
 		}
 		if self.is_frozen {
-			panic!("Missing color in color map - {color}");
+			return Err(format!("Missing color in color map - {color}"));
 		}
 		self.last_color_id += 1;
 		let v = self.last_color_id;
@@ -251,7 +255,7 @@ impl ColorMap {
 			self.id2color.resize(v as usize + 1, String::new());
 		}
 		self.id2color[v as usize] = color;
-		v
+		Ok(v)
 	}
 	pub fn get_color_map(&self) -> Vec<String> {
 		self.id2color.clone()
@@ -498,11 +502,28 @@ impl Theme {
 		Self::create_from_parsed_theme(parse_theme(source), color_map)
 	}
 
+	/// Like `create_from_raw_theme`, but returns the error that the TS throws when a frozen color map lacks a color.
+	pub fn try_create_from_raw_theme(
+		source: Option<&Json>,
+		color_map: Option<&[String]>,
+	) -> Result<Theme, String> {
+		Self::try_create_from_parsed_theme(parse_theme(source), color_map)
+	}
+
 	/// theme.ts `resolveParsedThemeRules`.
 	pub fn create_from_parsed_theme(
-		mut rules: Vec<ParsedThemeRule>,
+		rules: Vec<ParsedThemeRule>,
 		color_map: Option<&[String]>,
 	) -> Theme {
+		Self::try_create_from_parsed_theme(rules, color_map).unwrap_or_else(|e| panic!("{e}"))
+	}
+
+	/// Like `create_from_parsed_theme`, but returns the error that the TS throws when a frozen color map lacks a
+	/// color.
+	pub fn try_create_from_parsed_theme(
+		mut rules: Vec<ParsedThemeRule>,
+		color_map: Option<&[String]>,
+	) -> Result<Theme, String> {
 		rules.sort_by(|a, b| {
 			strcmp(&a.scope, &b.scope)
 				.then_with(|| {
@@ -538,8 +559,8 @@ impl Theme {
 		let mut color_map = ColorMap::new(color_map);
 		let defaults = StyleAttributes {
 			font_style: default_font_style,
-			foreground_id: color_map.get_id(Some(&default_foreground)),
-			background_id: color_map.get_id(Some(&default_background)),
+			foreground_id: color_map.try_get_id(Some(&default_foreground))?,
+			background_id: color_map.try_get_id(Some(&default_background))?,
 			font_family: default_font_family.clone(),
 			font_size: default_font_size,
 			line_height: default_line_height,
@@ -559,8 +580,8 @@ impl Theme {
 			children: FxHashMap::default(),
 		};
 		for rule in &rules[start..] {
-			let fg = color_map.get_id(rule.foreground.as_deref());
-			let bg = color_map.get_id(rule.background.as_deref());
+			let fg = color_map.try_get_id(rule.foreground.as_deref())?;
+			let bg = color_map.try_get_id(rule.background.as_deref())?;
 			root.insert(
 				0,
 				&rule.scope,
@@ -573,12 +594,12 @@ impl Theme {
 				rule.line_height,
 			);
 		}
-		Theme {
+		Ok(Theme {
 			color_map,
 			defaults,
 			root,
 			cached_match_root: RefCell::new(FxHashMap::default()),
-		}
+		})
 	}
 
 	pub fn get_color_map(&self) -> Vec<String> {

@@ -5,8 +5,9 @@
 //! diffStateStacks.ts: `diffStateStacksRefEq` and `applyStateStackDiff`, to pass a line's end state as its
 //! difference from the previous line's end state.
 //!
-//! `INITIAL` is `None` here, where vscode-textmate has a `StateStackImpl.NULL` element of depth 1: a diff from
-//! `INITIAL` counts one pop fewer than vscode-textmate's, and leads to an equal state.
+//! `INITIAL` is `None` here, where vscode-textmate has a `StateStackImpl.NULL` element of depth 1. The diff counts
+//! that element as vscode-textmate does: a diff from `INITIAL` pops it, and a diff to `INITIAL` pushes its frame,
+//! which `apply_state_stack_diff` turns back into `None`.
 use crate::grammar::{StateStack, StateStackFrame};
 use std::rc::Rc;
 
@@ -31,8 +32,18 @@ pub fn diff_state_stacks_ref_eq(
 	first: Option<&Rc<StateStack>>,
 	second: Option<&Rc<StateStack>>,
 ) -> StackDiff {
-	let mut pops = 0;
+	if same(first, second) {
+		return StackDiff {
+			pops: 0,
+			new_frames: Vec::new(),
+		};
+	}
+	// vscode-textmate's `INITIAL` is an element of depth 1 that no other state has as an ancestor.
+	let mut pops = usize::from(first.is_none());
 	let mut new_frames = Vec::new();
+	if second.is_none() {
+		new_frames.push(initial_frame());
+	}
 	let mut cur_first = first;
 	let mut cur_second = second;
 	while !same(cur_first, cur_second) {
@@ -58,7 +69,24 @@ pub fn apply_state_stack_diff(
 		result = result.and_then(|s| s.parent.clone());
 	}
 	for frame in &diff.new_frames {
+		// Only the frame of `INITIAL` has no scope names to start a stack with.
+		if result.is_none() && frame.name_scopes_list.is_empty() {
+			continue;
+		}
 		result = Some(StateStack::push_frame(result.as_ref(), frame));
 	}
 	result
+}
+
+/// vscode-textmate's `StateStackImpl.NULL.toStateStackFrame()`.
+fn initial_frame() -> StateStackFrame {
+	StateStackFrame {
+		rule_id: 0,
+		enter_pos: None,
+		anchor_pos: None,
+		begin_rule_captured_eol: false,
+		end_rule: None,
+		name_scopes_list: Vec::new(),
+		content_name_scopes_list: Vec::new(),
+	}
 }
