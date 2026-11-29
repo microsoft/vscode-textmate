@@ -12,9 +12,40 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # rust/vendor/oniguruma: the Oniguruma sources that the Rust port and the WebAssembly build compile
+          submodules: true
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
+      - name: Install Rust 1.100.0 with the wasm32-unknown-emscripten target
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal --target wasm32-unknown-emscripten
+          rustup default 1.100.0
+      - name: Install Emscripten 7.0.1
+        run: |
+          git clone --depth 1 --branch 7.0.1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install 7.0.1
+          "$RUNNER_TEMP/emsdk/emsdk" activate 7.0.1
       - run: npm ci
       - run: npm run compile
       - run: npm test
+      - name: Rust unit tests
+        working-directory: rust
+        run: cargo test --release
+      - name: Rust port on vscode-textmate's test cases
+        working-directory: rust
+        run: cargo run --release --bin upstream_tests -- ../test-cases
+      - name: Build the package, with the WebAssembly module
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          npm run prepublishOnly
+      - name: Compare vscode-textmate/wasm with vscode-textmate on the test cases
+        run: npm run wasm-smoke
+      - name: Smoke test of the packed tarball
+        run: |
+          npm pack
+          mkdir "$RUNNER_TEMP/consumer"
+          cd "$RUNNER_TEMP/consumer"
+          npm init -y > /dev/null
+          npm install "$GITHUB_WORKSPACE"/vscode-textmate-*.tgz vscode-oniguruma@1
+          node "$GITHUB_WORKSPACE/scripts/wasm-smoke.js" .
