@@ -34,6 +34,8 @@ extends:
           - script: bash ./build/setup-rust.sh
             displayName: Install Rust
 
+          - template: /build/cargo-feed.yml@self
+
           - script: bash ./build/setup-emsdk.sh
             displayName: Install Emscripten
 
@@ -64,6 +66,8 @@ extends:
 
           - script: bash ./build/setup-rust.sh
             displayName: Install Rust
+
+          - template: /build/cargo-feed.yml@self
 
           - script: npm ci
             displayName: Install dependencies
