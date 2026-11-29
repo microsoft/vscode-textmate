@@ -18,7 +18,11 @@ const ROOT = path.join(__dirname, '..');
 const ONIGURUMA = 'rust/vendor/oniguruma';
 const CRATE = path.join(ROOT, 'rust', 'wasm');
 const TARGET = 'wasm32-unknown-emscripten';
-const BUILD = path.join(CRATE, 'target', TARGET, 'release');
+// Cargo's output folder, passed as --target-dir, which wins over CARGO_TARGET_DIR and build.target-dir, so that the
+// build lands where this script reads it from. Relative to CRATE, cargo's working directory, so that cmd.exe can't
+// split it at a space on Windows.
+const TARGET_DIR = 'target';
+const BUILD = path.join(CRATE, TARGET_DIR, TARGET, 'release');
 const OUT = path.join(ROOT, 'release', 'wasm');
 
 /** @param {string} message */
@@ -102,7 +106,7 @@ const env = {
 		`--remap-path-prefix=${cargoHome}=cargo`,
 	].join('\x1f'),
 };
-if (run('cargo', ['build', '--release', '--target', TARGET], { cwd: CRATE, inherit: true, env }).status !== 0) {
+if (run('cargo', ['build', '--release', '--target', TARGET, '--target-dir', TARGET_DIR], { cwd: CRATE, inherit: true, env }).status !== 0) {
 	fail('cargo build failed.');
 }
 
