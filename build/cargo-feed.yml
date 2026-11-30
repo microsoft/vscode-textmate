@@ -1,0 +1,19 @@
+steps:
+  - bash: |
+      set -eu
+      mkdir -p .cargo
+      cat > .cargo/config.toml <<'EOF'
+      [source.crates-io]
+      replace-with = "vscode"
+
+      [registries.vscode]
+      index = "sparse+https://pkgs.dev.azure.com/monacotools/Monaco/_packaging/vscode/Cargo/index/"
+      credential-provider = "cargo:token"
+      EOF
+    workingDirectory: $(Build.SourcesDirectory)
+    displayName: Use the VS Code Cargo feed
+
+  - task: CargoAuthenticate@0
+    inputs:
+      configFile: $(Build.SourcesDirectory)/.cargo/config.toml
+    displayName: Authenticate Cargo with Azure Artifacts
