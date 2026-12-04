@@ -166,7 +166,10 @@ impl RawRule {
 /// when there is no path.
 pub fn parse_raw_grammar(content: &str, file_path: Option<&str>) -> Result<Rc<RawRule>, String> {
 	let json = match file_path {
-		Some(path) if path.ends_with(".json") => parse_json(content)?,
+		Some(path) if path.ends_with(".json") => {
+			// A UTF-8 BOM belongs to the file encoding, not to the JSON document.
+			parse_json(content.strip_prefix('\u{feff}').unwrap_or(content))?
+		}
 		_ => parse_plist(content)?,
 	};
 	Ok(RawRule::from_json(&json))
@@ -250,6 +253,15 @@ mod tests {
 				Err(())
 			]
 		);
+	}
+
+	#[test]
+	fn parse_raw_grammar_accepts_a_json_file_with_a_bom() {
+		let json = "\u{feff}{\"scopeName\":\"source.example\",\"patterns\":[{\"match\":\"\u{feff}\"}]}";
+		let grammar = parse_raw_grammar(json, Some("example.tmLanguage.json")).unwrap();
+		assert_eq!(grammar.scope_name.as_deref(), Some("source.example"));
+		let patterns = grammar.patterns.as_ref().unwrap();
+		assert_eq!(patterns[0].match_.as_deref(), Some("\u{feff}"));
 	}
 
 	#[test]
