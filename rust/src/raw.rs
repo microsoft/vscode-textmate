@@ -5,10 +5,11 @@
 //! rawGrammar.ts, with the fields RuleFactory and the dependency collector read, as `clone` (utils.ts) leaves them,
 //! plus utils.ts `mergeObjects` and grammar.ts `initGrammar`.
 //!
-//! Each field keeps the test the TS applies to it: `match`, `while`, `include`, `name`, `contentName` and
-//! `injectionSelector` count only as non-empty strings (the TS tests their truthiness), `begin` counts when it is
-//! present, `end` falls back to `""` (which matches at once) when it is empty, and `patterns` and the captures count when present,
-//! even when empty. `clone` turns `null` into `{}`, so a `null` rule is an empty rule.
+//! Each field keeps the test the TS applies to it: `match`, `while`, `include`, `name` and `contentName` count only
+//! as non-empty strings (the TS tests their truthiness), `injectionSelector` counts when it is truthy and is read as
+//! the string JavaScript makes of it (matcher.ts runs a RegExp on it, so `["L:a", "L:b"]` is the selector
+//! `"L:a,L:b"`), `begin` counts when it is present, `end` falls back to `""` (which matches at once) when it is
+//! empty, and `patterns` and the captures count when present, even when empty. `clone` turns `null` into `{}`, so a `null` rule is an empty rule.
 use crate::json::{Json, parse_json, parse_plist};
 use rustc_hash::FxHashMap;
 use std::cell::Cell;
@@ -47,6 +48,36 @@ fn non_empty_string(v: &Json) -> Option<Rc<str>> {
 		Json::String(s) if !s.is_empty() => Some(Rc::from(s.as_str())),
 		_ => None,
 	}
+}
+
+/// JavaScript `String(v)` for the values a grammar's `injectionSelector` can hold, `None` when `v` is falsy.
+fn truthy_js_string(v: &Json) -> Option<Rc<str>> {
+	fn js_string(v: &Json, out: &mut String) {
+		match v {
+			Json::Null => out.push_str("null"),
+			Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+			Json::Number(n) => out.push_str(&n.to_string()),
+			Json::String(s) => out.push_str(s),
+			// Array.prototype.join: `null` items are empty.
+			Json::Array(items) => {
+				for (i, item) in items.iter().enumerate() {
+					if i > 0 {
+						out.push(',');
+					}
+					if *item != Json::Null {
+						js_string(item, out);
+					}
+				}
+			}
+			Json::Object(_) => out.push_str("[object Object]"),
+		}
+	}
+	if !v.is_truthy() {
+		return None;
+	}
+	let mut out = String::new();
+	js_string(v, &mut out);
+	Some(Rc::from(out.as_str()))
 }
 
 fn captures_from_json(v: &Json) -> Option<Rc<RawCaptures>> {
@@ -111,7 +142,7 @@ impl RawRule {
 							)
 						})
 					}
-					"injectionSelector" => r.injection_selector = non_empty_string(v),
+					"injectionSelector" => r.injection_selector = truthy_js_string(v),
 					_ => {}
 				}
 			}
