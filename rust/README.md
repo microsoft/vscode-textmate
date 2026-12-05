@@ -128,14 +128,16 @@ Tokens depend on the regex engine as much as on vscode-textmate, so the port mus
 
 ## Behaviors to know
 
-All of these are as in vscode-textmate, except the last.
+All of these are as in vscode-textmate, except the last two.
 
 - Token indices count UTF-16 code units, and the last token can end at the line's length + 1 (the "\n" the tokenizer appends).
 - Captures with their own patterns are retokenized without a time limit.
 - `FontAttribute::with` replaces only fields that are truthy in JS, so a font size of 0 or an empty font family keeps the parent's.
 - States rebuilt from a diff carry no fonts, and adjacent font ranges with equal options merge into one.
 - A pattern that doesn't compile doesn't raise an error; the scanner gives vscode-oniguruma 1.7.0's results for it (see Engine parity).
+- Rules that include each other in a cycle (an `include` of a rule whose patterns lead back to it, with nothing to match in between) make the first line that compiles them fail, as the stack overflows in JavaScript: `try_tokenize_line_with_time_limit` and `try_tokenize_line2_with_time_limit` return `TokenizeError::IncludeCycle`, the other tokenize functions panic, and the wasm build's `tokenizeLine` and `tokenizeLine2` throw a `RangeError`. The patterns collected until then stay cached, so later lines tokenize with them and don't fail. JavaScript stops where its stack ends and the port after 1,000 nested includes, so the patterns cached can differ.
 - INITIAL is `None` rather than a frame of its own. Diffs still count it as JS does: a diff from INITIAL pops it, and a diff to INITIAL pushes INITIAL's frame. Applying such a diff returns INITIAL itself, where vscode-textmate returns a state equal to it.
+- In the wasm build, a lone surrogate in a line (UTF-16 that isn't well-formed) reaches Oniguruma as U+FFFD, as `TextEncoder` encodes it, where vscode-oniguruma encodes the surrogate itself. Offsets are the same, as both take 3 bytes, but patterns that tell the two apart, such as `\x{FFFD}`, `\p{So}`, `\p{Cs}` and `[\x{D800}-\x{DFFF}]`, can match differently on such lines (#321). The Rust API takes `&str`, which can't hold one.
 
 ## Building and testing
 
