@@ -78,8 +78,8 @@ fn truthy_js_string(v: &Json) -> Option<Rc<str>> {
 	Some(Rc::from(out.as_str()))
 }
 
-/// JavaScript `Number.prototype.toString()`: the shortest digits that round-trip, with an exponent from `1e21` up
-/// and below `1e-6`.
+/// JavaScript `Number.prototype.toString()` (ECMAScript `Number::toString`): the fewest digits that round-trip,
+/// the ones closest to the exact value with ties to even, and an exponent from `1e21` up and below `1e-6`.
 fn js_number_string(n: f64) -> String {
 	if n.is_nan() {
 		return "NaN".to_string();
@@ -91,17 +91,42 @@ fn js_number_string(n: f64) -> String {
 		// Also `-0`
 		return "0".to_string();
 	}
-	let abs = n.abs();
-	if (1e-6..1e21).contains(&abs) {
-		return n.to_string();
-	}
-	// Rust writes `1.5e-7` and `1e21`, JavaScript `1.5e-7` and `1e+21`.
-	let s = format!("{n:e}");
-	match s.split_once('e') {
-		Some((mantissa, exponent)) if !exponent.starts_with('-') => {
-			format!("{mantissa}e+{exponent}")
-		}
-		_ => s,
+	// Rust's shortest digits break ties differently from JavaScript (`562949953421312.25` is `…312.3` in Rust and
+	// `…312.2` in JavaScript), so only take how many digits it needs, and round the exact value to that many, which
+	// rounds half to even.
+	let shortest = format!("{:e}", n.abs());
+	let (mantissa, _) = shortest.split_once('e').unwrap_or((&shortest, "0"));
+	let precision = mantissa.len() - usize::from(mantissa.contains('.'));
+	let nearest = format!("{:.*e}", precision - 1, n.abs());
+	let scientific = if nearest.parse::<f64>() == Ok(n.abs()) {
+		nearest
+	} else {
+		shortest
+	};
+	let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
+	let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+	let digits = digits.trim_end_matches('0');
+	let digits = if digits.is_empty() { "0" } else { digits };
+	let k = digits.len() as i32;
+	// The decimal point goes after `point` digits.
+	let point = exponent.parse::<i32>().unwrap_or(0) + 1;
+	let sign = if n < 0.0 { "-" } else { "" };
+	if k <= point && point <= 21 {
+		format!("{sign}{digits}{}", "0".repeat((point - k) as usize))
+	} else if 0 < point && point <= 21 {
+		let (int, frac) = digits.split_at(point as usize);
+		format!("{sign}{int}.{frac}")
+	} else if -6 < point && point <= 0 {
+		format!("{sign}0.{}{digits}", "0".repeat((-point) as usize))
+	} else {
+		let (first, rest) = digits.split_at(1);
+		let fraction = if rest.is_empty() {
+			String::new()
+		} else {
+			format!(".{rest}")
+		};
+		let exp_sign = if point - 1 < 0 { '-' } else { '+' };
+		format!("{sign}{first}{fraction}e{exp_sign}{}", (point - 1).abs())
 	}
 }
 
@@ -297,6 +322,7 @@ mod tests {
 				"[-0, 0.5, 100, 1.5e300]",
 				"[1e21, 1.5e-7, 1e-6, 123456789012345680000]",
 				"[1e400, -1e400]",
+				"[562949953421312.25, -250440211217908.625, 2.98023223876953125e-8, 1.2676506002282294e30]",
 				"false",
 				"0",
 				"\"\"",
@@ -310,6 +336,9 @@ mod tests {
 				Some("0,0.5,100,1.5e+300"),
 				Some("1e+21,1.5e-7,0.000001,123456789012345680000"),
 				Some("Infinity,-Infinity"),
+				Some(
+					"562949953421312.2,-250440211217908.62,2.9802322387695312e-8,1.2676506002282294e+30"
+				),
 				None,
 				None,
 				None,
