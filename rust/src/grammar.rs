@@ -1298,6 +1298,10 @@ fn tokenize_string(
 
 	let start_time = (time_limit_ms != 0).then(Instant::now);
 	loop {
+		if collect_overflowed() {
+			// JavaScript threw in a nested `tokenizeString` of `handleCaptures`, and returned nothing more.
+			return (stack, false);
+		}
 		if let Some(start_time) = start_time {
 			if start_time.elapsed().as_millis() > u128::from(time_limit_ms) {
 				return (stack, true);
@@ -1517,6 +1521,10 @@ fn match_rule_or_injections(
 		is_first_line,
 		line_pos as i64 == anchor_position,
 	);
+	if collect_overflowed() {
+		// JavaScript threw in `compileAG`, before it matched or compiled any injection.
+		return None;
+	}
 	let match_result = rule_scanner
 		.find_next_match_sync(line_text, line_pos)
 		.map(|r| (r.capture_indices, r.rule_id));
@@ -1586,6 +1594,10 @@ fn match_injections(
 			is_first_line,
 			line_pos as i64 == anchor_position,
 		);
+		if collect_overflowed() {
+			// JavaScript threw in this injection's `compileAG`: compile no other injection.
+			return None;
+		}
 		let Some(match_result) = rule_scanner.find_next_match_sync(line_text, line_pos) else {
 			continue;
 		};
@@ -1699,6 +1711,10 @@ fn handle_captures(
 					false,
 					0,
 				);
+				if collect_overflowed() {
+					// JavaScript threw in the nested `tokenizeString`.
+					return;
+				}
 				continue;
 			}
 		}

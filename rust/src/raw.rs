@@ -50,34 +50,59 @@ fn non_empty_string(v: &Json) -> Option<Rc<str>> {
 	}
 }
 
-/// JavaScript `String(v)` for the values a grammar's `injectionSelector` can hold, `None` when `v` is falsy.
+/// JavaScript `String(v)` for a grammar's `injectionSelector`, `None` when `v` is falsy. JavaScript reads it from a
+/// clone of the grammar (`initGrammar`), and `clone` turns `null` into `{}`, as `typeof null` is `'object'`.
 fn truthy_js_string(v: &Json) -> Option<Rc<str>> {
 	fn js_string(v: &Json, out: &mut String) {
 		match v {
-			Json::Null => out.push_str("null"),
+			Json::Null | Json::Object(_) => out.push_str("[object Object]"),
 			Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-			Json::Number(n) => out.push_str(&n.to_string()),
+			Json::Number(n) => out.push_str(&js_number_string(*n)),
 			Json::String(s) => out.push_str(s),
-			// Array.prototype.join: `null` items are empty.
+			// Array.prototype.join
 			Json::Array(items) => {
 				for (i, item) in items.iter().enumerate() {
 					if i > 0 {
 						out.push(',');
 					}
-					if *item != Json::Null {
-						js_string(item, out);
-					}
+					js_string(item, out);
 				}
 			}
-			Json::Object(_) => out.push_str("[object Object]"),
 		}
 	}
-	if !v.is_truthy() {
+	if *v != Json::Null && !v.is_truthy() {
 		return None;
 	}
 	let mut out = String::new();
 	js_string(v, &mut out);
 	Some(Rc::from(out.as_str()))
+}
+
+/// JavaScript `Number.prototype.toString()`: the shortest digits that round-trip, with an exponent from `1e21` up
+/// and below `1e-6`.
+fn js_number_string(n: f64) -> String {
+	if n.is_nan() {
+		return "NaN".to_string();
+	}
+	if n.is_infinite() {
+		return if n > 0.0 { "Infinity" } else { "-Infinity" }.to_string();
+	}
+	if n == 0.0 {
+		// Also `-0`
+		return "0".to_string();
+	}
+	let abs = n.abs();
+	if (1e-6..1e21).contains(&abs) {
+		return n.to_string();
+	}
+	// Rust writes `1.5e-7` and `1e21`, JavaScript `1.5e-7` and `1e+21`.
+	let s = format!("{n:e}");
+	match s.split_once('e') {
+		Some((mantissa, exponent)) if !exponent.starts_with('-') => {
+			format!("{mantissa}e+{exponent}")
+		}
+		_ => s,
+	}
 }
 
 fn captures_from_json(v: &Json) -> Option<Rc<RawCaptures>> {
@@ -258,6 +283,41 @@ pub fn parse_include(include: &str) -> IncludeReference<'_> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn injection_selector_is_javascript_string_of_the_cloned_value() {
+		let selector = |json: &str| {
+			truthy_js_string(&crate::json::parse_json(json).unwrap()).map(|s| s.to_string())
+		};
+		assert_eq!(
+			[
+				"null",
+				"[null, \"L:a\"]",
+				"[[\"L:a\", null], true]",
+				"[-0, 0.5, 100, 1.5e300]",
+				"[1e21, 1.5e-7, 1e-6, 123456789012345680000]",
+				"[1e400, -1e400]",
+				"false",
+				"0",
+				"\"\"",
+				"{}",
+			]
+			.map(selector),
+			[
+				Some("[object Object]"),
+				Some("[object Object],L:a"),
+				Some("L:a,[object Object],true"),
+				Some("0,0.5,100,1.5e+300"),
+				Some("1e+21,1.5e-7,0.000001,123456789012345680000"),
+				Some("Infinity,-Infinity"),
+				None,
+				None,
+				None,
+				Some("[object Object]"),
+			]
+			.map(|s| s.map(str::to_string))
+		);
+	}
 
 	#[test]
 	fn parse_raw_grammar_reads_json_only_for_a_json_path() {

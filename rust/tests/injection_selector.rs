@@ -65,3 +65,28 @@ fn injection_selector_can_be_an_array() {
 	);
 	assert_eq!(array, string);
 }
+
+#[test]
+fn injection_selector_array_items_are_javascript_strings() {
+	// JavaScript clones the grammar, which turns `null` into `{}`, so these items are `[object Object]`, never an
+	// empty selector that matches every scope; and `-0` is `0`, not a negation.
+	assert_eq!(
+		[
+			tokens_of(r#"[null, "L:meta.paren.host"]"#),
+			tokens_of(r#"[["L:meta.block.host", null], true]"#),
+			tokens_of("[-0]"),
+		],
+		[
+			tokens_of(r#""L:meta.paren.host""#),
+			tokens_of(r#""L:meta.block.host""#),
+			tokens_of(r#""0""#),
+		]
+	);
+	assert_eq!(
+		tokens_of("[-0]")
+			.iter()
+			.filter(|t| t.contains("keyword.x"))
+			.count(),
+		0
+	);
+}
