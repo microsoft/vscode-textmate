@@ -14,7 +14,8 @@ use crate::raw::{
 	IncludeReference, RawRepository, RawRule, init_grammar, merge_objects, parse_include,
 };
 use crate::rule::{
-	END_RULE_ID, Rule, RuleFactoryHelper, RuleKind, WHILE_RULE_ID, get_compiled_rule_id,
+	END_RULE_ID, Rule, RuleFactoryHelper, RuleKind, WHILE_RULE_ID, collect_overflowed,
+	get_compiled_rule_id, take_collect_overflow,
 };
 use crate::theme::{ScopeStack, StyleAttributes, Theme};
 use crate::utils::{
@@ -805,6 +806,28 @@ pub struct GrammarConfiguration {
 	pub unbalanced_bracket_selectors: Vec<String>,
 }
 
+/// Where JavaScript throws while tokenizing a line. The grammar stays usable, as it does in JavaScript.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenizeError {
+	/// Rules include each other in a cycle, which overflows the stack in JavaScript (a `RangeError`). The patterns
+	/// collected until then stay cached and later lines are tokenized with them, as in JavaScript, which stops at a
+	/// depth that depends on its stack size instead of at `crate::rule::MAX_COLLECT_DEPTH`.
+	IncludeCycle,
+}
+
+impl std::fmt::Display for TokenizeError {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		match self {
+			TokenizeError::IncludeCycle => write!(
+				f,
+				"Maximum call stack size exceeded: the grammar's rules include each other in a cycle"
+			),
+		}
+	}
+}
+
+impl std::error::Error for TokenizeError {}
+
 pub struct TokenizeLineResult {
 	pub tokens: Vec<Token>,
 	/// The state at the end of the line, or where tokenization stopped.
@@ -955,20 +978,33 @@ impl Grammar {
 	}
 
 	/// `tokenizeLine(lineText, prevState, timeLimit)`. A `time_limit_ms` of 0 means no limit.
+	///
+	/// Panics where JavaScript throws: see `try_tokenize_line_with_time_limit`.
 	pub fn tokenize_line_with_time_limit(
 		&self,
 		line_text: &str,
 		prev_state: Option<&Rc<StateStack>>,
 		time_limit_ms: u64,
 	) -> TokenizeLineResult {
+		self.try_tokenize_line_with_time_limit(line_text, prev_state, time_limit_ms)
+			.unwrap_or_else(|e| panic!("{e}"))
+	}
+
+	/// `tokenize_line_with_time_limit`, with an error where JavaScript throws.
+	pub fn try_tokenize_line_with_time_limit(
+		&self,
+		line_text: &str,
+		prev_state: Option<&Rc<StateStack>>,
+		time_limit_ms: u64,
+	) -> Result<TokenizeLineResult, TokenizeError> {
 		let (mut token_handler, rule_stack, line_length, stopped_early) =
-			self.tokenize(line_text, prev_state, false, time_limit_ms);
-		TokenizeLineResult {
+			self.tokenize(line_text, prev_state, false, time_limit_ms)?;
+		Ok(TokenizeLineResult {
 			tokens: token_handler.get_token_result(&rule_stack, line_length),
 			rule_stack,
 			stopped_early,
 			fonts: token_handler.get_font_result(),
-		}
+		})
 	}
 
 	/// `tokenizeLine2(lineText, prevState)`, with no time limit.
@@ -981,20 +1017,33 @@ impl Grammar {
 	}
 
 	/// `tokenizeLine2(lineText, prevState, timeLimit)`. A `time_limit_ms` of 0 means no limit.
+	///
+	/// Panics where JavaScript throws: see `try_tokenize_line2_with_time_limit`.
 	pub fn tokenize_line2_with_time_limit(
 		&self,
 		line_text: &str,
 		prev_state: Option<&Rc<StateStack>>,
 		time_limit_ms: u64,
 	) -> TokenizeLineResult2 {
+		self.try_tokenize_line2_with_time_limit(line_text, prev_state, time_limit_ms)
+			.unwrap_or_else(|e| panic!("{e}"))
+	}
+
+	/// `tokenize_line2_with_time_limit`, with an error where JavaScript throws.
+	pub fn try_tokenize_line2_with_time_limit(
+		&self,
+		line_text: &str,
+		prev_state: Option<&Rc<StateStack>>,
+		time_limit_ms: u64,
+	) -> Result<TokenizeLineResult2, TokenizeError> {
 		let (mut token_handler, rule_stack, line_length, stopped_early) =
-			self.tokenize(line_text, prev_state, true, time_limit_ms);
-		TokenizeLineResult2 {
+			self.tokenize(line_text, prev_state, true, time_limit_ms)?;
+		Ok(TokenizeLineResult2 {
 			tokens: token_handler.get_binary_token_result(&rule_stack, line_length),
 			rule_stack,
 			stopped_early,
 			fonts: token_handler.get_font_result(),
-		}
+		})
 	}
 
 	fn tokenize(
@@ -1003,7 +1052,8 @@ impl Grammar {
 		prev_state: Option<&Rc<StateStack>>,
 		emit_binary_tokens: bool,
 		time_limit_ms: u64,
-	) -> (TokenHandler<'_>, Rc<StateStack>, usize, bool) {
+	) -> Result<(TokenHandler<'_>, Rc<StateStack>, usize, bool), TokenizeError> {
+		take_collect_overflow();
 		if self.root_id.get() == -1 {
 			let repository = self.grammar.repository.clone().unwrap_or_default();
 			let self_rule = repository
@@ -1101,7 +1151,10 @@ impl Grammar {
 			true,
 			time_limit_ms,
 		);
-		(token_handler, stack, line_length, stopped_early)
+		if take_collect_overflow() {
+			return Err(TokenizeError::IncludeCycle);
+		}
+		Ok((token_handler, stack, line_length, stopped_early))
 	}
 }
 
@@ -1259,11 +1312,18 @@ fn tokenize_string(
 			&stack,
 			anchor_position,
 		) else {
+			if collect_overflowed() {
+				// JavaScript threw here: tokenize leaves the rest of the line, and returns the error.
+				return (stack, false);
+			}
 			// No match
 			token_handler.handle(&stack.content_name_scopes_list, line_length);
 			break;
 		};
 
+		if collect_overflowed() {
+			return (stack, false);
+		}
 		let c0 = capture_indices[0];
 		let has_advanced = !capture_indices.is_empty() && c0.end > line_pos;
 
