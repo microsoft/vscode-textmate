@@ -8,7 +8,7 @@ use crate::raw::{
 	IncludeReference, RawCaptures, RawRepository, RawRule, merge_objects, parse_include,
 };
 use crate::utils::{escape_regexp_characters, has_captures, parse_int, replace_captures};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// The special rule id that says the end regexp matched.
@@ -317,6 +317,23 @@ impl CompiledRule {
 /// The capture rules of a rule, indexed by capture group (`null` in the TS for the groups that have none).
 pub type CaptureRules = Vec<Option<Rc<Rule>>>;
 
+/// How many includes deep `collectPatterns` follows before it stops as JavaScript does when its stack overflows. Only
+/// an include cycle gets this deep.
+pub const MAX_COLLECT_DEPTH: usize = 1000;
+
+thread_local! {
+	static COLLECT_OVERFLOW: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(crate) fn collect_overflowed() -> bool {
+	COLLECT_OVERFLOW.with(Cell::get)
+}
+
+/// Whether a `collectPatterns` stopped at `MAX_COLLECT_DEPTH` on this thread since the last call, and resets it.
+pub fn take_collect_overflow() -> bool {
+	COLLECT_OVERFLOW.with(|o| o.replace(false))
+}
+
 /// rule.ts `IRuleRegistry`, `IGrammarRegistry` and `IRuleFactoryHelper` in one: what rules need from their grammar.
 pub trait RuleFactoryHelper {
 	/// The first half of `registerRule`: `++this._lastRuleId`. The rule is unknown to `get_rule` until `set_rule`.
@@ -441,12 +458,34 @@ impl Rule {
 	}
 
 	pub fn collect_patterns(&self, helper: &dyn RuleFactoryHelper, out: &mut RegExpSourceList) {
+		self.collect_patterns_at(helper, out, 0);
+	}
+
+	/// `collectPatterns`, `depth` includes deep. An include cycle recurses until JavaScript runs out of stack and
+	/// throws, which stops the collection: past `MAX_COLLECT_DEPTH`, this stops it the same way and records the
+	/// error for `take_collect_overflow`, instead of overflowing the stack (which aborts the wasm module).
+	fn collect_patterns_at(
+		&self,
+		helper: &dyn RuleFactoryHelper,
+		out: &mut RegExpSourceList,
+		depth: usize,
+	) {
 		match &self.kind {
 			RuleKind::Capture { .. } => panic!("Not supported!"),
 			RuleKind::Match { match_, .. } => out.push(ListItem::Shared(match_.clone())),
 			RuleKind::IncludeOnly { patterns, .. } => {
+				if depth >= MAX_COLLECT_DEPTH {
+					COLLECT_OVERFLOW.with(|o| o.set(true));
+					return;
+				}
 				for &p in patterns {
-					helper.get_rule(p).unwrap().collect_patterns(helper, out);
+					helper
+						.get_rule(p)
+						.unwrap()
+						.collect_patterns_at(helper, out, depth + 1);
+					if collect_overflowed() {
+						return;
+					}
 				}
 			}
 			RuleKind::BeginEnd { begin, .. } | RuleKind::BeginWhile { begin, .. } => {
@@ -488,6 +527,10 @@ impl Rule {
 							.get_rule(p)
 							.unwrap()
 							.collect_patterns(helper, &mut list);
+						if collect_overflowed() {
+							// JavaScript threw before adding the end pattern, and keeps the list as it is.
+							return list;
+						}
 					}
 					let item = if end.has_back_references {
 						ListItem::Owned(end.clone_source())
@@ -501,7 +544,8 @@ impl Rule {
 					}
 					list
 				});
-				if end.has_back_references {
+				// An include cycle can leave the list without its end pattern, and even empty.
+				if end.has_back_references && list.length() > 0 {
 					// The TS would set a `null` source here, which no grammar of ours reaches.
 					if let Some(source) = end_regex_source {
 						let index = if *apply_end_pattern_last {
@@ -525,6 +569,9 @@ impl Rule {
 							.get_rule(p)
 							.unwrap()
 							.collect_patterns(helper, &mut list);
+						if collect_overflowed() {
+							break;
+						}
 					}
 					list
 				});

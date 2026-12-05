@@ -5,10 +5,11 @@
 //! rawGrammar.ts, with the fields RuleFactory and the dependency collector read, as `clone` (utils.ts) leaves them,
 //! plus utils.ts `mergeObjects` and grammar.ts `initGrammar`.
 //!
-//! Each field keeps the test the TS applies to it: `match`, `while`, `include`, `name`, `contentName` and
-//! `injectionSelector` count only as non-empty strings (the TS tests their truthiness), `begin` counts when it is
-//! present, `end` falls back to `""` (which matches at once) when it is empty, and `patterns` and the captures count when present,
-//! even when empty. `clone` turns `null` into `{}`, so a `null` rule is an empty rule.
+//! Each field keeps the test the TS applies to it: `match`, `while`, `include`, `name` and `contentName` count only
+//! as non-empty strings (the TS tests their truthiness), `injectionSelector` counts when it is truthy and is read as
+//! the string JavaScript makes of it (matcher.ts runs a RegExp on it, so `["L:a", "L:b"]` is the selector
+//! `"L:a,L:b"`), `begin` counts when it is present, `end` falls back to `""` (which matches at once) when it is
+//! empty, and `patterns` and the captures count when present, even when empty. `clone` turns `null` into `{}`, so a `null` rule is an empty rule.
 use crate::json::{Json, parse_json, parse_plist};
 use rustc_hash::FxHashMap;
 use std::cell::Cell;
@@ -46,6 +47,61 @@ fn non_empty_string(v: &Json) -> Option<Rc<str>> {
 	match v {
 		Json::String(s) if !s.is_empty() => Some(Rc::from(s.as_str())),
 		_ => None,
+	}
+}
+
+/// JavaScript `String(v)` for a grammar's `injectionSelector`, `None` when `v` is falsy. JavaScript reads it from a
+/// clone of the grammar (`initGrammar`), and `clone` turns `null` into `{}`, as `typeof null` is `'object'`.
+fn truthy_js_string(v: &Json) -> Option<Rc<str>> {
+	fn js_string(v: &Json, out: &mut String) {
+		match v {
+			Json::Null | Json::Object(_) => out.push_str("[object Object]"),
+			Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+			Json::Number(n) => out.push_str(&js_number_string(*n)),
+			Json::String(s) => out.push_str(s),
+			// Array.prototype.join
+			Json::Array(items) => {
+				for (i, item) in items.iter().enumerate() {
+					if i > 0 {
+						out.push(',');
+					}
+					js_string(item, out);
+				}
+			}
+		}
+	}
+	if *v != Json::Null && !v.is_truthy() {
+		return None;
+	}
+	let mut out = String::new();
+	js_string(v, &mut out);
+	Some(Rc::from(out.as_str()))
+}
+
+/// JavaScript `Number.prototype.toString()`: the shortest digits that round-trip, with an exponent from `1e21` up
+/// and below `1e-6`.
+fn js_number_string(n: f64) -> String {
+	if n.is_nan() {
+		return "NaN".to_string();
+	}
+	if n.is_infinite() {
+		return if n > 0.0 { "Infinity" } else { "-Infinity" }.to_string();
+	}
+	if n == 0.0 {
+		// Also `-0`
+		return "0".to_string();
+	}
+	let abs = n.abs();
+	if (1e-6..1e21).contains(&abs) {
+		return n.to_string();
+	}
+	// Rust writes `1.5e-7` and `1e21`, JavaScript `1.5e-7` and `1e+21`.
+	let s = format!("{n:e}");
+	match s.split_once('e') {
+		Some((mantissa, exponent)) if !exponent.starts_with('-') => {
+			format!("{mantissa}e+{exponent}")
+		}
+		_ => s,
 	}
 }
 
@@ -111,7 +167,7 @@ impl RawRule {
 							)
 						})
 					}
-					"injectionSelector" => r.injection_selector = non_empty_string(v),
+					"injectionSelector" => r.injection_selector = truthy_js_string(v),
 					_ => {}
 				}
 			}
@@ -227,6 +283,41 @@ pub fn parse_include(include: &str) -> IncludeReference<'_> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn injection_selector_is_javascript_string_of_the_cloned_value() {
+		let selector = |json: &str| {
+			truthy_js_string(&crate::json::parse_json(json).unwrap()).map(|s| s.to_string())
+		};
+		assert_eq!(
+			[
+				"null",
+				"[null, \"L:a\"]",
+				"[[\"L:a\", null], true]",
+				"[-0, 0.5, 100, 1.5e300]",
+				"[1e21, 1.5e-7, 1e-6, 123456789012345680000]",
+				"[1e400, -1e400]",
+				"false",
+				"0",
+				"\"\"",
+				"{}",
+			]
+			.map(selector),
+			[
+				Some("[object Object]"),
+				Some("[object Object],L:a"),
+				Some("L:a,[object Object],true"),
+				Some("0,0.5,100,1.5e+300"),
+				Some("1e+21,1.5e-7,0.000001,123456789012345680000"),
+				Some("Infinity,-Infinity"),
+				None,
+				None,
+				None,
+				Some("[object Object]"),
+			]
+			.map(|s| s.map(str::to_string))
+		);
+	}
 
 	#[test]
 	fn parse_raw_grammar_reads_json_only_for_a_json_path() {

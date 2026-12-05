@@ -433,7 +433,7 @@ pub unsafe extern "C" fn tm_grammar_free(g: u32) {
 }
 
 /// `tokenizeLine2`. Returns the address of `[state, stoppedEarly, fontCount, tokenCount, ...tokens]`; when there
-/// are fonts, the out buffer holds them as JSON.
+/// are fonts, the out buffer holds them as JSON. Where JavaScript throws, returns 0 with the message in the out buffer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tm_grammar_tokenize_line2(
 	g: u32,
@@ -443,11 +443,19 @@ pub unsafe extern "C" fn tm_grammar_tokenize_line2(
 	limit_ms: u32,
 ) -> u32 {
 	let prev = state_arg(prev);
-	let r = grammar_arg(g).tokenize_line2_with_time_limit(
+	let r = match grammar_arg(g).try_tokenize_line2_with_time_limit(
 		str_arg(lp, ll),
 		prev.as_deref(),
 		limit_ms as u64,
-	);
+	) {
+		Ok(r) => r,
+		Err(e) => {
+			set_out(|o| {
+				let _ = write!(o, "{e}");
+			});
+			return 0;
+		}
+	};
 	if r.fonts.is_empty() {
 		set_out(|_| {});
 	} else {
@@ -469,6 +477,7 @@ pub unsafe extern "C" fn tm_grammar_tokenize_line2(
 }
 
 /// `tokenizeLine`. Returns the address of `[state, stoppedEarly]`; the out buffer holds the tokens and fonts as JSON.
+/// Where JavaScript throws, returns 0 with the message in the out buffer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tm_grammar_tokenize_line(
 	g: u32,
@@ -478,11 +487,19 @@ pub unsafe extern "C" fn tm_grammar_tokenize_line(
 	limit_ms: u32,
 ) -> u32 {
 	let prev = state_arg(prev);
-	let r = grammar_arg(g).tokenize_line_with_time_limit(
+	let r = match grammar_arg(g).try_tokenize_line_with_time_limit(
 		str_arg(lp, ll),
 		prev.as_deref(),
 		limit_ms as u64,
-	);
+	) {
+		Ok(r) => r,
+		Err(e) => {
+			set_out(|o| {
+				let _ = write!(o, "{e}");
+			});
+			return 0;
+		}
+	};
 	set_out(|o| {
 		o.push_str("{\"tokens\":[");
 		for (i, t) in r.tokens.iter().enumerate() {

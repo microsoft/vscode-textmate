@@ -120,6 +120,14 @@ async function createApi(factory, options) {
 		return l === 0 ? '' : decoder.decode(M.HEAPU8.subarray(p, p + l));
 	}
 
+	/** The `HEAPU32` index of a tokenize call's result; throws where JavaScript throws, as a `RangeError` like its stack overflow. */
+	function tokenizeResult(address) {
+		if (address === 0) {
+			throw new RangeError(out());
+		}
+		return (address >>> 0) >>> 2;
+	}
+
 	/** Calls `fn` with a (pointer, length) pair of UTF-8 in wasm memory per string; an empty string is (0, 0). */
 	function withStrings(strs, fn) {
 		const ptrs = [];
@@ -248,7 +256,7 @@ async function createApi(factory, options) {
 			const g = this._handle();
 			const prev = asState(prevState);
 			const len = putLine(lineText);
-			const p = (X._tm_grammar_tokenize_line(g, lineBuf, len, prev._h, timeLimit >>> 0) >>> 0) >>> 2;
+			const p = tokenizeResult(X._tm_grammar_tokenize_line(g, lineBuf, len, prev._h, timeLimit >>> 0));
 			const H = M.HEAPU32;
 			const state = H[p];
 			const stoppedEarly = H[p + 1] !== 0;
@@ -264,7 +272,7 @@ async function createApi(factory, options) {
 			const g = this._handle();
 			const prev = asState(prevState);
 			const len = putLine(lineText);
-			const p = (X._tm_grammar_tokenize_line2(g, lineBuf, len, prev._h, timeLimit >>> 0) >>> 0) >>> 2;
+			const p = tokenizeResult(X._tm_grammar_tokenize_line2(g, lineBuf, len, prev._h, timeLimit >>> 0));
 			const H = M.HEAPU32;
 			const state = H[p];
 			const stoppedEarly = H[p + 1] !== 0;
