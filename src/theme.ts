@@ -643,14 +643,13 @@ export class ThemeTrieElement {
 				break;
 			}
 
-			// When sorting by scope name specificity, it's safe to treat a longer parent
-			// scope as more specific. If both rules' parent scopes match a given scope
-			// path, the longer parent scope will always be more specific.
-			const parentScopeLengthDiff =
-				b.parentScopes[bParentIndex].length - a.parentScopes[aParentIndex].length;
+			// Compare parent scopes by their number of dot-separated scope atoms,
+			// matching the scope-depth ranking used for the terminal scope.
+			const parentScopeDepthDiff =
+				b.parentScopes[bParentIndex].split('.').length - a.parentScopes[aParentIndex].split('.').length;
 
-			if (parentScopeLengthDiff !== 0) {
-				return parentScopeLengthDiff;
+			if (parentScopeDepthDiff !== 0) {
+				return parentScopeDepthDiff;
 			}
 
 			aParentIndex++;
