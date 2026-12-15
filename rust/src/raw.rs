@@ -247,7 +247,13 @@ impl RawRule {
 /// when there is no path.
 pub fn parse_raw_grammar(content: &str, file_path: Option<&str>) -> Result<Rc<RawRule>, String> {
 	let json = match file_path {
-		Some(path) if path.ends_with(".json") => parse_json(content)?,
+		Some(path)
+			if path
+				.rsplit_once('.')
+				.is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("json")) =>
+		{
+			parse_json(content)?
+		}
 		_ => parse_plist(content)?,
 	};
 	Ok(RawRule::from_json(&json))
@@ -367,7 +373,7 @@ mod tests {
 				Ok("source.a".to_string()),
 				Ok("source.b".to_string()),
 				Ok("source.b".to_string()),
-				Err(())
+				Ok("source.a".to_string())
 			]
 		);
 	}
