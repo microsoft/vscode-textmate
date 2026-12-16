@@ -735,6 +735,31 @@ test('Theme resolving should give deeper scopes higher specificity (#233)', () =
 	assert.equal(match('x', 'y.z', 'a.b'), '#200000', 'y.z a.b');
 });
 
+test('Theme resolving uses parent scope depth for specificity (#291)', () => {
+	const theme = Theme.createFromRawTheme({
+		settings: [
+			{ settings: { foreground: '#100000' } },
+			{
+				scope: 'meta.tag.xml punctuation.definition.string.begin.xml',
+				settings: { foreground: '#FF0000' },
+			},
+			{
+				scope: 'string.quoted punctuation.definition.string.begin.xml',
+				settings: { foreground: '#00FF00' },
+			},
+		],
+	});
+
+	const result = theme.match(ScopeStack.from(
+		'text.xml.xsl',
+		'meta.tag.xml.template',
+		'string.quoted.double.xml',
+		'punctuation.definition.string.begin.xml',
+	));
+
+	assert.strictEqual(theme.getColorMap()[result!.foregroundId], '#FF0000');
+});
+
 test('Theme resolving issue #38: ignores rules with invalid colors', () => {
 	let actual = parseTheme({
 		settings: [{
