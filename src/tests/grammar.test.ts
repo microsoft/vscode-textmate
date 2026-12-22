@@ -5,7 +5,7 @@
 import { test } from 'vitest';
 import * as assert from 'assert';
 import { EncodedTokenAttributes, OptionalStandardTokenType, StandardTokenType } from '../encodedTokenAttributes';
-import { Registry } from '../main';
+import { Registry, parseRawGrammar } from '../main';
 import { FontStyle } from '../theme';
 import { getOniguruma } from './onigLibs';
 import { FontInfo } from '../grammar/grammar';
@@ -192,6 +192,26 @@ test('Fonts are correctly set 2', async function () {
 		});
 		const result = grammar.tokenizeLine2('function g() {}', null, undefined);
 		assert.deepStrictEqual(result.fonts, [new FontInfo(9, 10, 'Times New Roman', 1.3, 3)]);
+	} finally {
+		registry.dispose();
+	}
+});
+
+test('Plist grammars decode hexadecimal character references with uppercase digits', async function () {
+	const registry = new Registry({ loadGrammar: async () => undefined, onigLib: getOniguruma() });
+	try {
+		// XML writers can encode the carriage return of a CRLF line ending as `&#xD;`
+		const rawGrammar = parseRawGrammar(`<plist><dict>
+			<key>scopeName</key><string>source.test</string>
+			<key>patterns</key><array><dict>
+				<key>match</key><string>(?x)\\d+&#xD;
+					\\b</string>
+				<key>name</key><string>constant.numeric.test</string>
+			</dict></array>
+		</dict></plist>`, 'test.tmLanguage');
+		const grammar = await registry.addGrammar(rawGrammar);
+		const result = grammar.tokenizeLine('42', null);
+		assert.deepStrictEqual(result.tokens, [{ startIndex: 0, endIndex: 2, scopes: ['source.test', 'constant.numeric.test'] }]);
 	} finally {
 		registry.dispose();
 	}
