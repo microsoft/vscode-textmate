@@ -68,6 +68,8 @@ test('JSON Strings', function () {
 	isValid('["string"]');
 	isValid('["\\"\\\\\\/\\b\\f\\n\\r\\t\\u1234\\u12AB"]');
 	isValid('["\\\\"]');
+	isValid('["\\\\A\\\\u200B"]');
+	isValid('["\\u005cn"]');
 
 	isInvalid('["');
 	isInvalid('["]');

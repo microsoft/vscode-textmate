@@ -397,9 +397,10 @@ function nextJSONToken(_state: JSONStreamState, _out: JSONToken): boolean {
 			}
 		} while (true);
 
-		_out.value = source.substring(_out.offset + 1, pos - 1).replace(/\\u([0-9A-Fa-f]{4})/g, (_, m0) => {
-			return (<any>String).fromCodePoint(parseInt(m0, 16));
-		}).replace(/\\(.)/g, (_, m0) => {
+		_out.value = source.substring(_out.offset + 1, pos - 1).replace(/\\(?:u([0-9A-Fa-f]{4})|(.))/g, (_, hex, m0) => {
+			if (hex) {
+				return (<any>String).fromCodePoint(parseInt(hex, 16));
+			}
 			switch (m0) {
 				case '"': return '"';
 				case '\\': return '\\';
