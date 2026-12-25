@@ -1,0 +1,18 @@
+{
+	"scopeName": "source.capture-begin",
+	"patterns": [
+		{
+			"begin": "B([0-9])",
+			"end": "E",
+			"beginCaptures": {
+				"1": {
+					"patterns": [
+						{
+							"include": "source.capture-embedded"
+						}
+					]
+				}
+			}
+		}
+	]
+}

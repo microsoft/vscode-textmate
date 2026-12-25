@@ -2,7 +2,7 @@
  * Copyright (C) Microsoft Corporation. All rights reserved.
  *--------------------------------------------------------*/
 
-import { IRawGrammar, IRawRepository, IRawRule } from '../rawGrammar';
+import { IRawCaptures, IRawGrammar, IRawRepository, IRawRule } from '../rawGrammar';
 import { ScopeName } from '../theme';
 import { mergeObjects } from '../utils';
 import { IGrammarRepository } from './grammar';
@@ -175,6 +175,21 @@ function collectExternalReferencesInTopLevelRule(context: Context, result: Exter
 	}
 }
 
+function collectExternalReferencesInCaptures(
+	captures: IRawCaptures | undefined,
+	context: ContextWithRepository,
+	result: ExternalReferenceCollector,
+): void {
+	if (!captures) {
+		return;
+	}
+	for (const captureId in captures) {
+		if (captureId !== '$vscodeTextmateLocation' && Array.isArray(captures[captureId]?.patterns)) {
+			collectExternalReferencesInRules([captures[captureId]], context, result);
+		}
+	}
+}
+
 function collectExternalReferencesInRules(
 	rules: IRawRule[],
 	context: ContextWithRepository,
@@ -190,6 +205,15 @@ function collectExternalReferencesInRules(
 
 		if (Array.isArray(rule.patterns)) {
 			collectExternalReferencesInRules(rule.patterns, { ...context, repository: patternRepository }, result);
+		}
+
+		// Captures can retokenize a match using patterns that include other grammars.
+		// Only visit the captures that RuleFactory compiles for this rule.
+		if (rule.match) {
+			collectExternalReferencesInCaptures(rule.captures, context, result);
+		} else if (typeof rule.begin !== 'undefined') {
+			collectExternalReferencesInCaptures(rule.beginCaptures || rule.captures, context, result);
+			collectExternalReferencesInCaptures((rule.while ? rule.whileCaptures : rule.endCaptures) || rule.captures, context, result);
 		}
 
 		const include = rule.include;

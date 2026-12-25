@@ -1,0 +1,18 @@
+{
+	"scopeName": "source.capture-while",
+	"patterns": [
+		{
+			"begin": "B",
+			"while": "W([0-9])",
+			"whileCaptures": {
+				"1": {
+					"patterns": [
+						{
+							"include": "source.capture-embedded#number"
+						}
+					]
+				}
+			}
+		}
+	]
+}

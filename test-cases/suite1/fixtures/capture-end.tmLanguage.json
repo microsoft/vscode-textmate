@@ -1,0 +1,18 @@
+{
+	"scopeName": "source.capture-end",
+	"patterns": [
+		{
+			"begin": "B",
+			"end": "E([0-9])",
+			"endCaptures": {
+				"1": {
+					"patterns": [
+						{
+							"include": "source.capture-embedded#number"
+						}
+					]
+				}
+			}
+		}
+	]
+}

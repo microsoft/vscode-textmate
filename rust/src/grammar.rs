@@ -11,7 +11,7 @@
 use crate::json::Json;
 use crate::onig_lib::{CaptureIndex, OnigLib, OnigString};
 use crate::raw::{
-	IncludeReference, RawRepository, RawRule, init_grammar, merge_objects, parse_include,
+	IncludeReference, RawCaptures, RawRepository, RawRule, init_grammar, merge_objects, parse_include,
 };
 use crate::rule::{
 	END_RULE_ID, Rule, RuleFactoryHelper, RuleKind, WHILE_RULE_ID, collect_overflowed,
@@ -1925,6 +1925,28 @@ fn collect_external_references_in_top_level_rule(
 	}
 }
 
+fn collect_external_references_in_captures(
+	captures: Option<&Rc<RawCaptures>>,
+	base_grammar: &Rc<RawRule>,
+	self_grammar: &Rc<RawRule>,
+	repository: Option<&Rc<RawRepository>>,
+	result: &mut ExternalReferenceCollector,
+) {
+	if let Some(captures) = captures {
+		for (_, capture) in captures.iter() {
+			if capture.patterns.is_some() {
+				collect_external_references_in_rules(
+					std::slice::from_ref(capture),
+					base_grammar,
+					self_grammar,
+					repository,
+					result,
+				);
+			}
+		}
+	}
+}
+
 fn collect_external_references_in_rules(
 	rules: &[Rc<RawRule>],
 	base_grammar: &Rc<RawRule>,
@@ -1948,6 +1970,37 @@ fn collect_external_references_in_rules(
 				base_grammar,
 				self_grammar,
 				pattern_repository.as_ref(),
+				result,
+			);
+		}
+
+		// Match the captures compiled by RuleFactory, including its fallback maps.
+		if rule.match_.is_some() {
+			collect_external_references_in_captures(
+				rule.captures.as_ref(),
+				base_grammar,
+				self_grammar,
+				repository,
+				result,
+			);
+		} else if rule.begin.is_some() {
+			collect_external_references_in_captures(
+				rule.begin_captures.as_ref().or(rule.captures.as_ref()),
+				base_grammar,
+				self_grammar,
+				repository,
+				result,
+			);
+			let end_captures = if rule.while_.is_some() {
+				rule.while_captures.as_ref()
+			} else {
+				rule.end_captures.as_ref()
+			};
+			collect_external_references_in_captures(
+				end_captures.or(rule.captures.as_ref()),
+				base_grammar,
+				self_grammar,
+				repository,
 				result,
 			);
 		}
