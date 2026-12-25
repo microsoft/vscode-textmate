@@ -1911,5 +1911,224 @@
 				]
 			}
 		]
+	},
+	{
+		"grammars": [
+			"fixtures/capture-match.tmLanguage.json",
+			"fixtures/capture-embedded.tmLanguage.json"
+		],
+		"grammarPath": "fixtures/capture-match.tmLanguage.json",
+		"desc": "Issue #242 external grammar in match capture",
+		"lines": [
+			{
+				"line": "M1",
+				"tokens": [
+					{
+						"value": "M",
+						"scopes": [
+							"source.capture-match"
+						]
+					},
+					{
+						"value": "1",
+						"scopes": [
+							"source.capture-match",
+							"constant.numeric.capture"
+						]
+					}
+				]
+			}
+		]
+	},
+	{
+		"grammars": [
+			"fixtures/capture-begin.tmLanguage.json",
+			"fixtures/capture-embedded.tmLanguage.json"
+		],
+		"grammarPath": "fixtures/capture-begin.tmLanguage.json",
+		"desc": "Issue #242 external grammar in begin capture",
+		"lines": [
+			{
+				"line": "B1",
+				"tokens": [
+					{
+						"value": "B",
+						"scopes": [
+							"source.capture-begin"
+						]
+					},
+					{
+						"value": "1",
+						"scopes": [
+							"source.capture-begin",
+							"constant.numeric.capture"
+						]
+					}
+				]
+			},
+			{
+				"line": "E",
+				"tokens": [
+					{
+						"value": "E",
+						"scopes": [
+							"source.capture-begin"
+						]
+					}
+				]
+			}
+		]
+	},
+	{
+		"grammars": [
+			"fixtures/capture-end.tmLanguage.json",
+			"fixtures/capture-embedded.tmLanguage.json"
+		],
+		"grammarPath": "fixtures/capture-end.tmLanguage.json",
+		"desc": "Issue #242 external grammar in end capture",
+		"lines": [
+			{
+				"line": "B",
+				"tokens": [
+					{
+						"value": "B",
+						"scopes": [
+							"source.capture-end"
+						]
+					}
+				]
+			},
+			{
+				"line": "E1",
+				"tokens": [
+					{
+						"value": "E",
+						"scopes": [
+							"source.capture-end"
+						]
+					},
+					{
+						"value": "1",
+						"scopes": [
+							"source.capture-end",
+							"constant.numeric.capture"
+						]
+					}
+				]
+			}
+		]
+	},
+	{
+		"grammars": [
+			"fixtures/capture-while.tmLanguage.json",
+			"fixtures/capture-embedded.tmLanguage.json"
+		],
+		"grammarPath": "fixtures/capture-while.tmLanguage.json",
+		"desc": "Issue #242 external grammar in while capture",
+		"lines": [
+			{
+				"line": "B",
+				"tokens": [
+					{
+						"value": "B",
+						"scopes": [
+							"source.capture-while"
+						]
+					}
+				]
+			},
+			{
+				"line": "W1",
+				"tokens": [
+					{
+						"value": "W",
+						"scopes": [
+							"source.capture-while"
+						]
+					},
+					{
+						"value": "1",
+						"scopes": [
+							"source.capture-while",
+							"constant.numeric.capture"
+						]
+					}
+				]
+			}
+		]
+	},
+	{
+		"grammars": [
+			"fixtures/capture-fallback.tmLanguage.json",
+			"fixtures/capture-embedded.tmLanguage.json"
+		],
+		"grammarPath": "fixtures/capture-fallback.tmLanguage.json",
+		"desc": "Issue #242 external grammar in fallback capture",
+		"lines": [
+			{
+				"line": "B1",
+				"tokens": [
+					{
+						"value": "B",
+						"scopes": [
+							"source.capture-fallback"
+						]
+					},
+					{
+						"value": "1",
+						"scopes": [
+							"source.capture-fallback",
+							"constant.numeric.capture"
+						]
+					}
+				]
+			},
+			{
+				"line": "E2",
+				"tokens": [
+					{
+						"value": "E",
+						"scopes": [
+							"source.capture-fallback"
+						]
+					},
+					{
+						"value": "2",
+						"scopes": [
+							"source.capture-fallback",
+							"constant.numeric.capture"
+						]
+					}
+				]
+			}
+		]
+	},
+	{
+		"grammars": [
+			"fixtures/capture-nested.tmLanguage.json",
+			"fixtures/capture-embedded.tmLanguage.json"
+		],
+		"grammarPath": "fixtures/capture-nested.tmLanguage.json",
+		"desc": "Issue #242 external grammar in nested capture",
+		"lines": [
+			{
+				"line": "N1",
+				"tokens": [
+					{
+						"value": "N",
+						"scopes": [
+							"source.capture-nested"
+						]
+					},
+					{
+						"value": "1",
+						"scopes": [
+							"source.capture-nested",
+							"constant.numeric.capture"
+						]
+					}
+				]
+			}
+		]
 	}
 ]

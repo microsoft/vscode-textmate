@@ -1,0 +1,14 @@
+{
+	"scopeName": "source.capture-embedded",
+	"patterns": [
+		{
+			"include": "#number"
+		}
+	],
+	"repository": {
+		"number": {
+			"match": "[0-9]",
+			"name": "constant.numeric.capture"
+		}
+	}
+}

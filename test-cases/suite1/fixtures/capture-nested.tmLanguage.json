@@ -1,0 +1,26 @@
+{
+	"scopeName": "source.capture-nested",
+	"patterns": [
+		{
+			"match": "N([0-9])",
+			"captures": {
+				"1": {
+					"patterns": [
+						{
+							"match": "([0-9])",
+							"captures": {
+								"1": {
+									"patterns": [
+										{
+											"include": "source.capture-embedded#number"
+										}
+									]
+								}
+							}
+						}
+					]
+				}
+			}
+		}
+	]
+}
