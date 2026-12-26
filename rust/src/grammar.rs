@@ -745,6 +745,10 @@ impl LineFonts {
 
 // ---------------------------------------------------------------- grammar.ts: TokenHandler
 
+trait TokenSink {
+	fn handle(&mut self, scopes: &Rc<AttributedScopeStack>, end_index: usize);
+}
+
 /// grammar.ts `TokenHandler`: what tokenizeString.ts produces tokens and fonts into.
 struct TokenHandler<'a> {
 	line_tokens: LineTokens<'a>,
@@ -769,11 +773,6 @@ impl<'a> TokenHandler<'a> {
 		}
 	}
 
-	fn handle(&mut self, scopes: &AttributedScopeStack, end_index: usize) {
-		self.line_tokens.produce_from_scopes(scopes, end_index);
-		self.line_fonts.produce_from_scopes(Some(scopes), end_index);
-	}
-
 	fn get_token_result(&mut self, stack: &StateStack, line_length: usize) -> Vec<Token> {
 		self.line_tokens.get_result(stack, line_length)
 	}
@@ -784,6 +783,13 @@ impl<'a> TokenHandler<'a> {
 
 	fn get_font_result(&mut self) -> Vec<FontInfo> {
 		self.line_fonts.get_result()
+	}
+}
+
+impl TokenSink for TokenHandler<'_> {
+	fn handle(&mut self, scopes: &Rc<AttributedScopeStack>, end_index: usize) {
+		self.line_tokens.produce_from_scopes(scopes, end_index);
+		self.line_fonts.produce_from_scopes(Some(scopes), end_index);
 	}
 }
 
@@ -1236,7 +1242,7 @@ fn tokenize_string(
 	mut is_first_line: bool,
 	mut line_pos: usize,
 	mut stack: Rc<StateStack>,
-	token_handler: &mut TokenHandler<'_>,
+	token_handler: &mut dyn TokenSink,
 	check_while_conditions: bool,
 	time_limit_ms: u64,
 ) -> (Rc<StateStack>, bool) {
@@ -1624,6 +1630,41 @@ fn match_injections(
 	best.map(|(capture_indices, rule_id, priority)| (capture_indices, rule_id, priority == -1))
 }
 
+/// Keep the token boundaries chosen by the capture's patterns (first-mate #44).
+struct CaptureTokens {
+	start: usize,
+	tokens: Vec<(Rc<AttributedScopeStack>, usize)>,
+}
+
+impl TokenSink for CaptureTokens {
+	fn handle(&mut self, scopes: &Rc<AttributedScopeStack>, end: usize) {
+		let position = self.tokens.last().map_or(self.start, |t| t.1);
+		if end > position {
+			self.tokens.push((scopes.clone(), end));
+		}
+	}
+}
+
+impl CaptureTokens {
+	fn boundary(&self, position: usize) -> Option<usize> {
+		if position == self.start {
+			return Some(0);
+		}
+		self.tokens
+			.binary_search_by_key(&position, |t| t.1)
+			.ok()
+			.map(|i| i + 1)
+	}
+
+	fn apply_scope(&mut self, cx: &TokenizeContext<'_>, capture: CaptureIndex, name: Rc<str>) {
+		if let (Some(from), Some(to)) = (self.boundary(capture.start), self.boundary(capture.end)) {
+			for (scopes, _) in &mut self.tokens[from..to] {
+				*scopes = cx.push_attributed(scopes, Some(name.clone()));
+			}
+		}
+	}
+}
+
 /// tokenizeString.ts `handleCaptures`.
 #[allow(clippy::too_many_arguments)]
 fn handle_captures(
@@ -1631,7 +1672,7 @@ fn handle_captures(
 	line_text: &OnigString,
 	is_first_line: bool,
 	stack: &Rc<StateStack>,
-	token_handler: &mut TokenHandler<'_>,
+	token_handler: &mut dyn TokenSink,
 	captures: &[Option<Rc<Rule>>],
 	capture_indices: &[CaptureIndex],
 ) {
@@ -1643,7 +1684,10 @@ fn handle_captures(
 	let mut local_stack: Vec<(Rc<AttributedScopeStack>, usize)> = Vec::new();
 	let max_end = capture_indices[0].end;
 
-	for i in 0..len {
+	let mut next = 0;
+	while next < len {
+		let i = next;
+		next += 1;
 		let Some(capture_rule) = &captures[i] else {
 			// Not interested
 			continue;
@@ -1697,6 +1741,30 @@ fn handle_captures(
 					name_scopes_list,
 					content_name_scopes_list,
 				);
+				// Only delay emission if later captures can name the new tokens (#127).
+				let mut last = i;
+				for j in i + 1..len {
+					let Some(rule) = &captures[j] else { continue };
+					let child = capture_indices[j];
+					if child.length() == 0 {
+						continue;
+					}
+					if child.start < capture_index.start
+						|| child.end > capture_index.end
+						|| !matches!(
+							rule.kind,
+							RuleKind::Capture {
+								retokenize_captured_with_rule_id: 0
+							}
+						) {
+						break;
+					}
+					last = j;
+				}
+				let mut pending = (last > i).then(|| CaptureTokens {
+					start: capture_index.start,
+					tokens: Vec::new(),
+				});
 				let onig_sub_str = cx
 					.grammar
 					.onig_lib
@@ -1707,13 +1775,31 @@ fn handle_captures(
 					is_first_line && capture_index.start == 0,
 					capture_index.start,
 					stack_clone,
-					token_handler,
+					match &mut pending {
+						Some(tokens) => tokens,
+						None => token_handler,
+					},
 					false,
 					0,
 				);
 				if collect_overflowed() {
 					// JavaScript threw in the nested `tokenizeString`.
 					return;
+				}
+				if let Some(mut pending) = pending {
+					for j in i + 1..=last {
+						let Some(rule) = &captures[j] else { continue };
+						if capture_indices[j].length() == 0 {
+							continue;
+						}
+						if let Some(name) = rule.get_name(Some(line_text), Some(capture_indices)) {
+							pending.apply_scope(cx, capture_indices[j], name);
+						}
+					}
+					for (scopes, end) in pending.tokens {
+						token_handler.handle(&scopes, end);
+					}
+					next = last + 1;
 				}
 				continue;
 			}

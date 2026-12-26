@@ -143,6 +143,35 @@ test.skip('Shadowed rules are resolved correctly', async function () {
 	}
 });
 
+test('Issue #127: nested captures style only whole retokenized tokens', async function () {
+	const registry = new Registry({ loadGrammar: async () => undefined, onigLib: getOniguruma() });
+	try {
+		registry.setTheme({
+			settings: [{ scope: 'comment.test', settings: { fontFamily: 'monospace', fontSize: 1.2, lineHeight: 3 } }]
+		});
+		const grammar = await registry.addGrammar({
+			scopeName: 'source.test',
+			repository: { $self: undefined!, $base: undefined! },
+			patterns: [{
+				match: '(a(b))(c(d))',
+				captures: {
+					1: { patterns: [{ match: '[ab]', name: 'part' }] },
+					2: { name: 'comment.test' },
+					3: { patterns: [{ match: 'cd', name: 'part' }] },
+					4: { name: 'comment.test' }
+				}
+			}]
+		});
+		// The patterns produce a, b and cd. Only b is a whole token.
+		const { tokens, fonts } = grammar.tokenizeLine2('abcd', null);
+		assert.deepStrictEqual(Array.from(tokens).filter((_, i) => i % 2 === 0), [0, 1, 2]);
+		assert.strictEqual(EncodedTokenAttributes.getTokenType(tokens[3]), StandardTokenType.Comment);
+		assert.deepStrictEqual(fonts, [new FontInfo(1, 2, 'monospace', 1.2, 3)]);
+	} finally {
+		registry.dispose();
+	}
+});
+
 test('Fonts are correctly set', async function () {
 	const registry = new Registry({ loadGrammar: async () => undefined, onigLib: getOniguruma() });
 	try {
