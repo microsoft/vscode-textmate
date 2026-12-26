@@ -1,0 +1,57 @@
+{
+	"scopeName": "source.captures",
+	"patterns": [
+		{
+			"match": "((f) )",
+			"name": "matched",
+			"captures": {
+				"1": {
+					"patterns": [
+						{
+							"match": "f",
+							"name": "letter"
+						},
+						{
+							"match": " ",
+							"name": "space"
+						}
+					]
+				},
+				"2": {
+					"name": "inner"
+				}
+			}
+		},
+		{
+			"match": "(a(b(c)d)e)(!)",
+			"captures": {
+				"1": {
+					"name": "outer",
+					"patterns": [
+						{
+							"match": "a",
+							"name": "left"
+						},
+						{
+							"match": "[b-d]",
+							"name": "letter"
+						},
+						{
+							"match": "e",
+							"name": "right"
+						}
+					]
+				},
+				"2": {
+					"name": "middle"
+				},
+				"3": {
+					"name": "leaf.$3"
+				},
+				"4": {
+					"name": "tail"
+				}
+			}
+		}
+	]
+}

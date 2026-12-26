@@ -1911,5 +1911,33 @@
 				]
 			}
 		]
+	},
+	{
+		"grammars": [
+			"fixtures/127.tmLanguage.json"
+		],
+		"grammarPath": "fixtures/127.tmLanguage.json",
+		"desc": "Issue #127 Preserve nested captures when a containing capture is retokenized",
+		"lines": [
+			{
+				"line": "f z",
+				"tokens": [
+					{ "value": "f", "scopes": ["source.captures", "matched", "letter", "inner"] },
+					{ "value": " ", "scopes": ["source.captures", "matched", "space"] },
+					{ "value": "z", "scopes": ["source.captures"] }
+				]
+			},
+			{
+				"line": "abcde!",
+				"tokens": [
+					{ "value": "a", "scopes": ["source.captures", "outer", "left"] },
+					{ "value": "b", "scopes": ["source.captures", "outer", "letter", "middle"] },
+					{ "value": "c", "scopes": ["source.captures", "outer", "letter", "middle", "leaf.c"] },
+					{ "value": "d", "scopes": ["source.captures", "outer", "letter", "middle"] },
+					{ "value": "e", "scopes": ["source.captures", "outer", "right"] },
+					{ "value": "!", "scopes": ["source.captures", "tail"] }
+				]
+			}
+		]
 	}
 ]

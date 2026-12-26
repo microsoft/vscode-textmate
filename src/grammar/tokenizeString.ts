@@ -9,6 +9,8 @@ import { BeginEndRule, BeginWhileRule, CaptureRule, CompiledRule, endRuleId, Mat
 import { performanceNow } from '../utils';
 import type { AttributedScopeStack, Grammar, Injection } from './grammar';
 
+type TokenSink = Pick<ITokenHandler, 'handle'>;
+
 class TokenizeStringResult {
 	constructor(
 		public readonly stack: StateStackImpl,
@@ -34,7 +36,7 @@ export function _tokenizeString(
 	isFirstLine: boolean,
 	linePos: number,
 	stack: StateStackImpl,
-	tokenHandler: ITokenHandler,
+	tokenHandler: TokenSink,
 	checkWhileConditions: boolean,
 	timeLimit: number
 ): TokenizeStringResult {
@@ -331,7 +333,7 @@ export function _tokenizeString(
  * If any fails, cut off the entire stack above the failed while condition. While conditions
  * may also advance the linePosition.
  */
-function _checkWhileConditions(grammar: Grammar, lineText: OnigString, isFirstLine: boolean, linePos: number, stack: StateStackImpl, tokenHandler: ITokenHandler): IWhileCheckResult {
+function _checkWhileConditions(grammar: Grammar, lineText: OnigString, isFirstLine: boolean, linePos: number, stack: StateStackImpl, tokenHandler: TokenSink): IWhileCheckResult {
 	let anchorPosition = (stack.beginRuleCapturedEOL ? 0 : -1);
 
 	interface IWhileStack {
@@ -557,7 +559,7 @@ function getFindOptions(allowA: boolean, allowG: boolean): number {
 	return options;
 }
 
-function handleCaptures(grammar: Grammar, lineText: OnigString, isFirstLine: boolean, stack: StateStackImpl, tokenHandler: ITokenHandler, captures: (CaptureRule | null)[], captureIndices: IOnigCaptureIndex[]): void {
+function handleCaptures(grammar: Grammar, lineText: OnigString, isFirstLine: boolean, stack: StateStackImpl, tokenHandler: TokenSink, captures: (CaptureRule | null)[], captureIndices: IOnigCaptureIndex[]): void {
 	if (captures.length === 0) {
 		return;
 	}
@@ -608,9 +610,38 @@ function handleCaptures(grammar: Grammar, lineText: OnigString, isFirstLine: boo
 			const contentNameScopesList = nameScopesList.pushAttributed(contentName, grammar);
 
 			const stackClone = stack.push(captureRule.retokenizeCapturedWithRuleId, captureIndex.start, -1, false, null, nameScopesList, contentNameScopesList);
+			// A later capture can name a token produced by these patterns. Delay
+			// emission only when there are nested captures to apply (#127).
+			let last = i;
+			for (let j = i + 1; j < len; j++) {
+				const rule = captures[j];
+				const child = captureIndices[j];
+				if (!rule || child.length === 0) {
+					continue;
+				}
+				if (child.start < captureIndex.start || child.end > captureIndex.end || rule.retokenizeCapturedWithRuleId) {
+					break;
+				}
+				last = j;
+			}
+			const tokens = last > i ? new CaptureTokens(captureIndex.start) : null;
 			const onigSubStr = grammar.createOnigString(lineTextContent.substring(0, captureIndex.end));
-			_tokenizeString(grammar, onigSubStr, (isFirstLine && captureIndex.start === 0), captureIndex.start, stackClone, tokenHandler, false, /* no time limit */0);
+			_tokenizeString(grammar, onigSubStr, (isFirstLine && captureIndex.start === 0), captureIndex.start, stackClone, tokens ?? tokenHandler, false, /* no time limit */0);
 			disposeOnigString(onigSubStr);
+			if (tokens) {
+				for (let j = i + 1; j <= last; j++) {
+					const rule = captures[j];
+					if (!rule || captureIndices[j].length === 0) {
+						continue;
+					}
+					const name = rule.getName(lineTextContent, captureIndices);
+					if (name !== null) {
+						tokens.applyScope(grammar, captureIndices[j], name);
+					}
+				}
+				tokens.emit(tokenHandler);
+				i = last;
+			}
 			continue;
 		}
 
@@ -627,6 +658,41 @@ function handleCaptures(grammar: Grammar, lineText: OnigString, isFirstLine: boo
 		// pop!
 		tokenHandler.handle(localStack[localStack.length - 1].scopes, localStack[localStack.length - 1].endPos);
 		localStack.pop();
+	}
+}
+
+/** Keep the token boundaries chosen by the capture's patterns (first-mate #44). */
+class CaptureTokens implements TokenSink {
+	private readonly tokens: { scopes: AttributedScopeStack; end: number }[] = [];
+	private readonly boundaries = new Map<number, number>();
+
+	constructor(private position: number) {
+		this.boundaries.set(position, 0);
+	}
+
+	public handle(scopes: AttributedScopeStack | null, end: number): void {
+		if (end > this.position) {
+			this.position = end;
+			this.tokens.push({ scopes: scopes!, end });
+			this.boundaries.set(end, this.tokens.length);
+		}
+	}
+
+	public applyScope(grammar: Grammar, capture: IOnigCaptureIndex, name: string): void {
+		const from = this.boundaries.get(capture.start);
+		const to = this.boundaries.get(capture.end);
+		if (from !== undefined && to !== undefined) {
+			for (let i = from; i < to; i++) {
+				const token = this.tokens[i];
+				token.scopes = token.scopes.pushAttributed(name, grammar);
+			}
+		}
+	}
+
+	public emit(target: TokenSink): void {
+		for (const token of this.tokens) {
+			target.handle(token.scopes, token.end);
+		}
 	}
 }
 
