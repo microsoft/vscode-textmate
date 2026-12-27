@@ -1,0 +1,8 @@
+{
+	"scopeName": "source.anchors",
+	"patterns": [
+		{ "match": "\\Aabc", "name": "first" },
+		{ "match": "\\G", "name": "invalid" },
+		{ "match": "[A-\\G]+", "name": "range" }
+	]
+}

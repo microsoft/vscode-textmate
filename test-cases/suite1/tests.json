@@ -1845,6 +1845,35 @@
 	},
 	{
 		"grammars": [
+			"fixtures/232.tmLanguage.json"
+		],
+		"grammarPath": "fixtures/232.tmLanguage.json",
+		"desc": "Issue #232 Disabled anchors must not match U+FFFF",
+		"lines": [
+			{
+				"line": "abc\uFFFFdef",
+				"tokens": [
+					{ "value": "abc", "scopes": ["source.anchors", "first"] },
+					{ "value": "\uFFFFdef", "scopes": ["source.anchors"] }
+				]
+			},
+			{
+				"line": "\uFFFFabc",
+				"tokens": [
+					{ "value": "\uFFFFabc", "scopes": ["source.anchors"] }
+				]
+			},
+			{
+				"line": "FGH",
+				"tokens": [
+					{ "value": "FG", "scopes": ["source.anchors", "range"] },
+					{ "value": "H", "scopes": ["source.anchors"] }
+				]
+			}
+		]
+	},
+	{
+		"grammars": [
 			"fixtures/251.tmLanguage.json"
 		],
 		"grammarPath": "fixtures/251.tmLanguage.json",

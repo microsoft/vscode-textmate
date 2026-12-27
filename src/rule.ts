@@ -663,53 +663,44 @@ export class RegExpSource<TRuleId = RuleId | typeof endRuleId> {
 		});
 	}
 
-	private _buildAnchorCache(): IRegExpSourceAnchorCache {
-		let A0_G0_result: string[] = [];
-		let A0_G1_result: string[] = [];
-		let A1_G0_result: string[] = [];
-		let A1_G1_result: string[] = [];
+	private _buildAnchorCache(trackClasses = true): IRegExpSourceAnchorCache {
+		// No input can match this class, even U+FFFF. It also works inside lookbehinds.
+		const neverMatch = '[^\\s\\S]';
+		const A0_G0_result: string[] = [];
+		const A0_G1_result: string[] = [];
+		const A1_G0_result: string[] = [];
+		let classDepth = 0;
+		let firstClassChar = -1;
 
-		let pos: number,
-			len: number,
-			ch: string,
-			nextCh: string;
-
-		for (pos = 0, len = this.source.length; pos < len; pos++) {
-			ch = this.source.charAt(pos);
-			A0_G0_result[pos] = ch;
-			A0_G1_result[pos] = ch;
-			A1_G0_result[pos] = ch;
-			A1_G1_result[pos] = ch;
-
-			if (ch === '\\') {
-				if (pos + 1 < len) {
-					nextCh = this.source.charAt(pos + 1);
-					if (nextCh === 'A') {
-						A0_G0_result[pos + 1] = '\uFFFF';
-						A0_G1_result[pos + 1] = '\uFFFF';
-						A1_G0_result[pos + 1] = 'A';
-						A1_G1_result[pos + 1] = 'A';
-					} else if (nextCh === 'G') {
-						A0_G0_result[pos + 1] = '\uFFFF';
-						A0_G1_result[pos + 1] = 'G';
-						A1_G0_result[pos + 1] = '\uFFFF';
-						A1_G1_result[pos + 1] = 'G';
-					} else {
-						A0_G0_result[pos + 1] = nextCh;
-						A0_G1_result[pos + 1] = nextCh;
-						A1_G0_result[pos + 1] = nextCh;
-						A1_G1_result[pos + 1] = nextCh;
-					}
-					pos++;
-				}
+		for (let pos = 0; pos < this.source.length; pos++) {
+			let token = this.source.charAt(pos);
+			if (token === '\\' && pos + 1 < this.source.length) {
+				token += this.source.charAt(++pos);
 			}
+			// Inside a character class, \A and \G are literals, including in ranges.
+			if (trackClasses && token === '[') {
+				classDepth++;
+				firstClassChar = pos + (this.source.charAt(pos + 1) === '^' ? 2 : 1);
+			} else if (token === ']' && classDepth > 0 && pos !== firstClassChar) {
+				classDepth--;
+			}
+			const isA = classDepth === 0 && token === '\\A';
+			const isG = classDepth === 0 && token === '\\G';
+			A0_G0_result.push(isA || isG ? neverMatch : token);
+			A0_G1_result.push(isA ? neverMatch : token);
+			A1_G0_result.push(isG ? neverMatch : token);
+		}
+
+		// An unmatched '[' can come from a comment. Don't let it hide later anchors.
+		if (classDepth > 0) {
+			return this._buildAnchorCache(false);
 		}
 
 		return {
 			A0_G0: A0_G0_result.join(''),
 			A0_G1: A0_G1_result.join(''),
 			A1_G0: A1_G0_result.join(''),
-			A1_G1: A1_G1_result.join('')
+			A1_G1: this.source
 		};
 	}
 
