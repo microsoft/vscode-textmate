@@ -79,7 +79,7 @@ impl RegExpSource {
 			anchor_cache: None,
 		};
 		if r.has_anchor {
-			r.anchor_cache = Some(r.build_anchor_cache());
+			r.anchor_cache = Some(r.build_anchor_cache(true));
 		}
 		r
 	}
@@ -95,7 +95,7 @@ impl RegExpSource {
 		}
 		self.source = new_source.to_string();
 		if self.has_anchor {
-			self.anchor_cache = Some(self.build_anchor_cache());
+			self.anchor_cache = Some(self.build_anchor_cache(true));
 		}
 	}
 
@@ -135,34 +135,40 @@ impl RegExpSource {
 		out
 	}
 
-	fn build_anchor_cache(&self) -> AnchorCache {
+	fn build_anchor_cache(&self, track_classes: bool) -> AnchorCache {
+		// Match the TypeScript cache: no input can match this class, even U+FFFF.
+		const NEVER_MATCH: &str = r"[^\s\S]";
 		let mut c = AnchorCache {
 			a0_g0: String::new(),
 			a0_g1: String::new(),
 			a1_g0: String::new(),
-			a1_g1: String::new(),
+			a1_g1: self.source.clone(),
 		};
-		let chars: Vec<char> = self.source.chars().collect();
-		let mut pos = 0;
-		while pos < chars.len() {
-			let ch = chars[pos];
-			for s in [&mut c.a0_g0, &mut c.a0_g1, &mut c.a1_g0, &mut c.a1_g1] {
-				s.push(ch);
+		let mut chars = self.source.char_indices();
+		let mut class_depth = 0;
+		let mut first_class_char = 0;
+		while let Some((start, ch)) = chars.next() {
+			if ch == '\\' {
+				chars.next();
 			}
-			if ch == '\\' && pos + 1 < chars.len() {
-				let next = chars[pos + 1];
-				let [x00, x01, x10, x11] = match next {
-					'A' => ['\u{FFFF}', '\u{FFFF}', 'A', 'A'],
-					'G' => ['\u{FFFF}', 'G', '\u{FFFF}', 'G'],
-					n => [n, n, n, n],
-				};
-				c.a0_g0.push(x00);
-				c.a0_g1.push(x01);
-				c.a1_g0.push(x10);
-				c.a1_g1.push(x11);
-				pos += 1;
+			let token = &self.source[start..chars.offset()];
+			// Inside a character class, \A and \G are literals, including in ranges.
+			if track_classes && token == "[" {
+				class_depth += 1;
+				first_class_char = chars.offset() + usize::from(chars.as_str().starts_with('^'));
+			} else if token == "]" && class_depth > 0 && start != first_class_char {
+				class_depth -= 1;
 			}
-			pos += 1;
+			let is_a = class_depth == 0 && token == r"\A";
+			let is_g = class_depth == 0 && token == r"\G";
+			c.a0_g0
+				.push_str(if is_a || is_g { NEVER_MATCH } else { token });
+			c.a0_g1.push_str(if is_a { NEVER_MATCH } else { token });
+			c.a1_g0.push_str(if is_g { NEVER_MATCH } else { token });
+		}
+		// An unmatched '[' can come from a comment. Don't let it hide later anchors.
+		if class_depth > 0 {
+			return self.build_anchor_cache(false);
 		}
 		c
 	}
@@ -898,9 +904,9 @@ mod tests {
 			(
 				r"a$(?!\n)(?<!\n)b\Gc\Ad",
 				true,
-				"a$(?!\\n)(?<!\\n)b\\\u{FFFF}c\\\u{FFFF}d",
-				"a$(?!\\n)(?<!\\n)b\\\u{FFFF}c\\Ad",
-				"a$(?!\\n)(?<!\\n)b\\Gc\\\u{FFFF}d"
+				r"a$(?!\n)(?<!\n)b[^\s\S]c[^\s\S]d",
+				r"a$(?!\n)(?<!\n)b[^\s\S]c\Ad",
+				r"a$(?!\n)(?<!\n)b\Gc[^\s\S]d"
 			)
 		);
 		let e = RegExpSource::new(r"\1(\\2)\x", -1);
