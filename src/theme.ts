@@ -44,9 +44,19 @@ export class Theme {
 		const scopeName = scopePath.scopeName;
 		const matchingTrieElements = this._cachedMatchRoot.get(scopeName);
 
-		const effectiveRule = matchingTrieElements.find((v) =>
-			_scopePathMatchesParentScopes(scopePath.parent, v.parentScopes)
-		);
+		let effectiveRule: ThemeTrieElementRule | undefined;
+		for (const rule of matchingTrieElements) {
+			// The cached rules are sorted by specificity, but tied rules depend on the actual path.
+			if (effectiveRule && ThemeTrieElement.cmpBySpecificity(effectiveRule, rule) !== 0) {
+				break;
+			}
+			if (!_scopePathMatchesParentScopes(scopePath.parent, rule.parentScopes)) {
+				continue;
+			}
+			if (!effectiveRule || _hasCloserParent(scopePath.parent, rule.parentScopes, effectiveRule.parentScopes)) {
+				effectiveRule = rule;
+			}
+		}
 		if (!effectiveRule) {
 			return null;
 		}
@@ -207,6 +217,28 @@ function _scopePathMatchesParentScopes(scopePath: ScopeStack | null, parentScope
 
 	// All parent scopes were matched.
 	return true;
+}
+
+// Both selectors already match. Compare their matched ancestors from the inside out.
+// A child combinator constrains the match but does not occupy a scope in the path.
+function _hasCloserParent(path: ScopeStack | null, candidate: readonly ScopeName[], current: readonly ScopeName[]): boolean {
+	let i = 0;
+	let j = 0;
+	while (path && i < candidate.length && j < current.length) {
+		if (candidate[i] === '>') { i++; }
+		if (current[j] === '>') { j++; }
+		const a = _matchesScope(path.scopeName, candidate[i]);
+		const b = _matchesScope(path.scopeName, current[j]);
+		if (a !== b) {
+			return a;
+		}
+		if (a) {
+			i++;
+			j++;
+		}
+		path = path.parent;
+	}
+	return false;
 }
 
 function _matchesScope(scopeName: ScopeName, scopePattern: ScopeName): boolean {
@@ -612,7 +644,7 @@ export class ThemeTrieElement {
 		this._rulesWithParentScopes = rulesWithParentScopes;
 	}
 
-	private static _cmpBySpecificity(a: ThemeTrieElementRule, b: ThemeTrieElementRule): number {
+	public static cmpBySpecificity(a: ThemeTrieElementRule, b: ThemeTrieElementRule): number {
 		// First, compare the scope depths of both rules. The “scope depth” of a rule is
 		// the number of segments (delimited by dots) in the rule's deepest scope name
 		// (i.e. the final scope name in the scope path delimited by spaces).
@@ -681,7 +713,7 @@ export class ThemeTrieElement {
 		}
 
 		const rules = this._rulesWithParentScopes.concat(this._mainRule);
-		rules.sort(ThemeTrieElement._cmpBySpecificity);
+		rules.sort(ThemeTrieElement.cmpBySpecificity);
 		return rules;
 	}
 
