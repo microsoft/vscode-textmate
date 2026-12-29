@@ -735,6 +735,36 @@ test('Theme resolving should give deeper scopes higher specificity (#233)', () =
 	assert.equal(match('x', 'y.z', 'a.b'), '#200000', 'y.z a.b');
 });
 
+test('Equally specific parent selectors prefer the nearer ancestor (#293)', () => {
+	const theme = Theme.createFromRawTheme({
+		settings: [
+			{ scope: 'meta.aaa punctuation', settings: { foreground: '#FF0000' } },
+			{ scope: 'meta.zzz punctuation', settings: { foreground: '#00FF00' } },
+		]
+	});
+
+	const match = (...parents: string[]) => {
+		const style = theme.match(ScopeStack.from('source.test', ...parents, 'punctuation.test'));
+		return theme.getColorMap()[style!.foregroundId];
+	};
+
+	// The same terminal scope uses the cached rules with different ancestor paths.
+	assert.strictEqual(match('meta.aaa.test', 'meta.zzz.test'), '#00FF00');
+	assert.strictEqual(match('meta.zzz.test', 'meta.aaa.test'), '#FF0000');
+	assert.strictEqual(match('meta.aaa.test', 'meta.zzz.test', 'other'), '#00FF00');
+});
+
+test('Parent selector ties compare outer matches after a shared parent', () => {
+	const theme = Theme.createFromRawTheme({
+		settings: [
+			{ scope: 'a inner > token', settings: { foreground: '#FF0000' } },
+			{ scope: 'z inner > token', settings: { foreground: '#00FF00' } },
+		]
+	});
+	const style = theme.match(ScopeStack.from('a', 'z', 'inner', 'token'));
+	assert.strictEqual(theme.getColorMap()[style!.foregroundId], '#00FF00');
+});
+
 test('Theme resolving issue #38: ignores rules with invalid colors', () => {
 	let actual = parseTheme({
 		settings: [{
