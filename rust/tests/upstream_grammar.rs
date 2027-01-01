@@ -211,6 +211,28 @@ fn add_grammar(registry: &Registry, raw_grammar: &str) -> Rc<Grammar> {
 		.unwrap()
 }
 
+#[test]
+fn state_stack_equals_distinguishes_whether_begin_consumed_the_newline() {
+	let registry = new_registry();
+	let grammar = add_grammar(
+		&registry,
+		r#"{
+			"scopeName": "source.test",
+			"patterns": [{
+				"begin": "START\\n?", "end": "END", "name": "meta.block",
+				"patterns": [{ "match": "\\Gfoo", "name": "keyword.anchored" }]
+			}]
+		}"#,
+	);
+
+	let with_newline = grammar.tokenize_line("START", None).rule_stack;
+	let with_space = grammar.tokenize_line("START ", None).rule_stack;
+	let anchored = grammar.tokenize_line("foo", Some(&with_newline));
+	let unanchored = grammar.tokenize_line("foo", Some(&with_space));
+	assert_ne!(anchored.tokens[0].scopes, unanchored.tokens[0].scopes);
+	assert!(!with_newline.equals(&with_space));
+}
+
 /// Upstream skips this test, and expects `outer` with "TODO this should be inner!". vscode-textmate (9.3.2 and
 /// main) gives `inner` (checked by running this grammar through both), so the port is checked against that.
 #[test]

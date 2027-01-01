@@ -309,7 +309,11 @@ impl StateStack {
 					if std::ptr::eq(x, y) {
 						return true;
 					}
-					if x.depth != y.depth || x.rule_id != y.rule_id || x.end_rule != y.end_rule {
+					if x.depth != y.depth
+						|| x.rule_id != y.rule_id
+						|| x.begin_rule_captured_eol != y.begin_rule_captured_eol
+						|| x.end_rule != y.end_rule
+					{
 						return false;
 					}
 					a = x.parent.as_deref();

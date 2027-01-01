@@ -107,6 +107,28 @@ test('StackElementMetadata can work at max values', () => {
 	assertEquals(value, maxLangId, maxTokenType, true, maxFontStyle, maxForeground, maxBackground);
 });
 
+test('StateStack.equals distinguishes whether the begin rule consumed the newline', async () => {
+	const registry = new Registry({ loadGrammar: async () => null, onigLib: getOniguruma() });
+	try {
+		const grammar = await registry.addGrammar({
+			scopeName: 'source.test',
+			repository: { $self: {}, $base: {} },
+			patterns: [{
+				begin: 'START\\n?', end: 'END', name: 'meta.block',
+				patterns: [{ match: '\\Gfoo', name: 'keyword.anchored' }]
+			}]
+		});
+
+		const withNewline = grammar.tokenizeLine('START', null).ruleStack;
+		const withSpace = grammar.tokenizeLine('START ', null).ruleStack;
+		assert.ok(grammar.tokenizeLine('foo', withNewline).tokens[0].scopes.includes('keyword.anchored'));
+		assert.ok(!grammar.tokenizeLine('foo', withSpace).tokens[0].scopes.includes('keyword.anchored'));
+		assert.strictEqual(withNewline.equals(withSpace), false);
+	} finally {
+		registry.dispose();
+	}
+});
+
 test.skip('Shadowed rules are resolved correctly', async function () {
 	const registry = new Registry({ loadGrammar: async () => undefined, onigLib: getOniguruma() });
 	try {
