@@ -727,6 +727,7 @@ export class StateStackImpl implements StateStack {
 			if (
 				a.depth !== b.depth ||
 				a.ruleId !== b.ruleId ||
+				a.beginRuleCapturedEOL !== b.beginRuleCapturedEOL ||
 				a.endRule !== b.endRule
 			) {
 				return false;
